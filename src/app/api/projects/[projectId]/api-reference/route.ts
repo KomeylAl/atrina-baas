@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth/session";
 import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { err, ok } from "@/lib/api/response";
-import { columnTypeLabel } from "@/lib/data/schema";
+import { columnTypeLabel, type ColumnType } from "@/lib/data/schema";
+import { buildOpenApiDocument } from "@/lib/api/openapi";
 
 /**
  * GET /api/projects/{projectId}/api-reference
@@ -61,6 +62,11 @@ export async function GET(
 
   return ok({
     baseUrl,
+    openApi: buildOpenApiDocument({
+      baseUrl,
+      title: ctx.project.name,
+      endpoints,
+    }),
     env: { id: env.id, name: env.name, slug: env.slug, type: env.type },
     environments: envs.map((e) => ({ id: e.id, name: e.name, slug: e.slug, type: e.type })),
     publishableKeyPrefix: cred?.keyPrefix ?? "(یک کلید publishable بسازید)",
@@ -202,6 +208,8 @@ function buildEndpoints(baseUrl: string, tables: Array<{ name: string; displayNa
       queryParams: [
         { name: "page", type: "number", description: "شماره‌ی صفحه (پیش‌فرض: 1)" },
         { name: "pageSize", type: "number", description: "تعداد رکورد در صفحه (پیش‌فرض: 20، حداکثر 100)" },
+        { name: "filter", type: "json", description: "برابری مثل {\"status\":\"published\"} یا عملگر: eq, neq, gt, gte, lt, lte, contains, in" },
+        { name: "sort", type: "string", description: "مثلاً -createdAt یا price,-updatedAt. حداکثر دو فیلد. پیشوند - یعنی نزولی." },
       ],
       responseSchema: `{
   "ok": true,
@@ -281,13 +289,14 @@ function buildEndpoints(baseUrl: string, tables: Array<{ name: string; displayNa
     path: "/billing/purchases/verify",
     category: "صورتحساب",
     title: "احراز خرید",
-    description: "خرید را از طریق فروشگاه (CafeBazaar/Myket) احراز می‌کند و اشتراک/entitlement می‌سازد. Idempotent.",
+    description: "خرید را از سرور کافه‌بازار یا مایکت استعلام می‌کند و اشتراک می‌سازد. طرح و نوع خرید از نگاشت SKU در سرور خوانده می‌شود، نه از کلاینت. Idempotent بر اساس دوره‌ی خرید. توکن‌های demo_ فقط در توسعه و پیش‌تولید.",
     auth: "user",
     bodySchema: `{
-  "planId": "string",
   "purchaseToken": "string (از SDK فروشگاه)",
-  "storeProductId": "string",
-  "provider": "cafebazaar | myket"
+  "storeProductId": "string (SKU متصل‌شده به طرح در پنل)",
+  "provider": "cafebazaar | myket",
+  "planId": "string (اختیاری — فقط برای سازگاری؛ باید با نگاشت SKU یکی باشد)",
+  "productType": "ignored (از نوع طرح در سرور تعیین می‌شود)"
 }`,
   });
   eps.push({
@@ -355,17 +364,10 @@ function buildBodySchema(cols: SchemaDefinition["columns"], partial = false): st
   const lines: string[] = ["{"];
   for (const c of cols) {
     const optional = !c.required || partial;
-    const typeStr = columnTypeLabel(c as ColumnDefForLabel);
+    const typeStr = columnTypeLabel({ ...c, type: c.type as ColumnType });
     const descSuffix = c.description ? ` // ${c.description}` : "";
     lines.push(`  "${c.name}": ${typeStr}${optional ? " (اختیاری)" : ""}${descSuffix}`);
   }
   lines.push("}");
   return lines.join("\n");
 }
-
-type ColumnDefForLabel = {
-  name: string;
-  type: string;
-  enumValues?: string[];
-  referenceTable?: string;
-};

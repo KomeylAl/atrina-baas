@@ -6,13 +6,14 @@ import { rejectRole } from "@/lib/auth/roles";
 import { getProvider, type NotificationChannel } from "@/lib/notifications/providers";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 const schema = z.object({
   environmentId: z.string().min(1),
   channel: z.enum(["sms", "email", "push"]),
   templateCode: z.string().optional(),
   recipient: z.string().min(1).max(256),
-  variables: z.record(z.unknown()).default({}),
+  variables: z.record(z.string(), z.unknown()).default({}),
 });
 
 export async function POST(
@@ -29,12 +30,11 @@ export async function POST(
   try {
     parsed = schema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
 
   // Find template (optional)
-  let template = null;
+  let template: { body: string; subject: string | null } | null = null;
   if (parsed.templateCode) {
     template = await db.notificationTemplate.findUnique({
       where: {

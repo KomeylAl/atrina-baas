@@ -1,7 +1,9 @@
 "use client";
 
 import { CredentialsView } from "@/components/dashboard/views/credentials-view";
+import { useDashboardNavigate } from "@/components/dashboard/dashboard-chrome";
 
 export default function CredentialsPage() {
-  return <CredentialsView />;
+  const navigate = useDashboardNavigate();
+  return <CredentialsView onNavigate={navigate} />;
 }

@@ -1,20 +1,24 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { requireUser } from "@/lib/auth/session";
 import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
+import { recordAudit } from "@/lib/audit";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 const createSchema = z.object({
   productId: z.string().min(1),
   code: z.string().min(2).max(60).regex(/^[a-zA-Z_][a-zA-Z0-9_-]*$/),
   name: z.string().min(2).max(120),
+  billingType: z.enum(["subscription", "one_time"]).default("subscription"),
   billingPeriodUnit: z.enum(["day", "week", "month", "year"]),
   billingPeriodCount: z.number().int().min(1).max(100),
   price: z.number().int().min(0),
   currency: z.string().min(2).max(8).default("IRR"),
-  features: z.record(z.unknown()).optional(),
+  features: z.record(z.string(), z.unknown()).optional(),
   entitlements: z.array(z.object({ code: z.string(), value: z.unknown() })).default([]),
 });
 
@@ -32,8 +36,7 @@ export async function POST(
   try {
     parsed = createSchema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
   // Verify product belongs to project
   const product = await db.product.findUnique({ where: { id: parsed.productId } });
@@ -50,11 +53,12 @@ export async function POST(
       productId: product.id,
       code: parsed.code,
       name: parsed.name,
+      billingType: parsed.billingType,
       billingPeriodUnit: parsed.billingPeriodUnit,
       billingPeriodCount: parsed.billingPeriodCount,
       price: parsed.price,
       currency: parsed.currency,
-      features: parsed.features ? JSON.stringify(parsed.features) : null,
+      features: (parsed.features ?? undefined) as Prisma.InputJsonValue | undefined,
       status: "active",
     },
   });
@@ -77,6 +81,17 @@ export async function POST(
       },
     }).catch(() => undefined); // ignore duplicates
   }
+
+  await recordAudit({
+    actorId: user.id,
+    action: "plan.create",
+    resourceType: "plan",
+    resourceId: plan.id,
+    organizationId: ctx.organization.id,
+    projectId,
+    request: req,
+    metadata: { code: plan.code, name: plan.name, productId: product.id },
+  });
 
   return ok({ plan });
 }

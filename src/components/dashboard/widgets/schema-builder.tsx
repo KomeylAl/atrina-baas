@@ -446,17 +446,6 @@ function DefaultInput({
       />
     );
   }
-  if (column.type === "date") {
-    return (
-      <Input
-        type="date"
-        value={typeof v === "string" && v ? v.slice(0, 10) : ""}
-        onChange={(e) => onChange(e.target.value || undefined)}
-        placeholder="—"
-        className="bg-card/40 text-sm h-9"
-      />
-    );
-  }
   if (column.type === "time") {
     return (
       <Input

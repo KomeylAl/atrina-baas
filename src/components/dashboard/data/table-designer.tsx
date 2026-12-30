@@ -25,6 +25,8 @@ import { Label } from "@/components/ui/label";
 import { COLUMN_TYPE_INFO, type ColumnDef, type ColumnType, type SchemaDefinition } from "@/lib/data/schema";
 import { SectionLoading } from "@/components/dashboard/widgets/common";
 import { FieldInspector, type DraftColumn } from "@/components/dashboard/data/field-inspector";
+import { RecordBrowser } from "@/components/dashboard/data/record-browser";
+import { PolicyEditor } from "@/components/dashboard/data/policy-editor";
 
 type TablePayload = {
   table: {
@@ -34,6 +36,7 @@ type TablePayload = {
     schemaDefinition: SchemaDefinition;
     status: string;
     environment: { id: string; name: string; projectId: string };
+    policies: Array<{ operation: string; subject: string; enabled: boolean }>;
   };
   total: number;
 };
@@ -46,6 +49,7 @@ export function TableDesigner({ projectId, tableId }: { projectId: string; table
   const router = useRouter();
   const searchParams = useSearchParams();
   const qc = useQueryClient();
+  const [panel, setPanel] = useState<"design" | "records" | "policies">("design");
   const { data, isLoading, error } = useQuery<TablePayload>({
     queryKey: ["data-table", projectId, tableId],
     queryFn: async () => {
@@ -67,6 +71,8 @@ export function TableDesigner({ projectId, tableId }: { projectId: string; table
       projectId={projectId}
       table={data.table}
       recordCount={data.total}
+      panel={panel}
+      onPanel={setPanel}
       onSaved={() => {
         qc.invalidateQueries({ queryKey: ["data-table", projectId, tableId] });
         qc.invalidateQueries({ queryKey: ["project-data-tables", projectId] });
@@ -94,6 +100,8 @@ function DesignerBody({
   projectId,
   table,
   recordCount,
+  panel,
+  onPanel,
   onSaved,
   onBack,
   onOpenSchema,
@@ -101,6 +109,8 @@ function DesignerBody({
   projectId: string;
   table: TablePayload["table"];
   recordCount: number;
+  panel: "design" | "records" | "policies";
+  onPanel: (panel: "design" | "records" | "policies") => void;
   onSaved: () => void;
   onBack: () => void;
   onOpenSchema: () => void;
@@ -214,7 +224,7 @@ function DesignerBody({
       onDragCancel={() => setDraggingType(null)}
     >
       <div className="h-[calc(100svh-4rem)] flex flex-col">
-        <div className="h-14 shrink-0 border-b border-border px-4 flex items-center gap-3">
+        <div className="min-h-14 shrink-0 border-b border-border px-4 py-2 flex items-center gap-2 flex-wrap">
           <Button variant="ghost" size="sm" className="gap-1" onClick={onBack}>
             <ArrowRight className="size-4" /> داده
           </Button>
@@ -223,15 +233,33 @@ function DesignerBody({
             <div className="text-[11px] text-muted-foreground">{table.environment.name} · {recordCount} رکورد</div>
           </div>
           <div className="flex-1" />
+          {(["design", "records", "policies"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onPanel(id)}
+              className={`px-3 py-1.5 rounded-lg text-xs border ${panel === id ? "bg-primary text-primary-foreground border-primary" : "bg-card/40 text-muted-foreground border-border"}`}
+            >
+              {id === "design" ? "طراحی" : id === "records" ? "رکوردها" : "سیاست"}
+            </button>
+          ))}
           <Button variant="outline" size="sm" onClick={onOpenSchema}>
             نقشه جدول‌ها
           </Button>
-          <Button size="sm" className="gap-1.5" onClick={save} disabled={saving}>
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-            ذخیره
-          </Button>
+          {panel === "design" && (
+            <Button size="sm" className="gap-1.5" onClick={save} disabled={saving}>
+              {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+              ذخیره
+            </Button>
+          )}
         </div>
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)_300px]">
+        {panel === "records" && (
+          <RecordBrowser projectId={projectId} tableId={table.id} columns={table.schemaDefinition.columns} />
+        )}
+        {panel === "policies" && (
+          <PolicyEditor projectId={projectId} tableId={table.id} policies={table.policies ?? []} onSaved={onSaved} />
+        )}
+        <div className={`flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)_300px] ${panel === "design" ? "" : "hidden"}`}>
           <aside className="border-l border-border p-3 overflow-y-auto">
             <div className="text-xs font-medium text-muted-foreground mb-2">فیلد را بکشید روی بوم</div>
             <div className="space-y-1.5">

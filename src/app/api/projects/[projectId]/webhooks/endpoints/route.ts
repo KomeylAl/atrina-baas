@@ -4,8 +4,10 @@ import { requireUser } from "@/lib/auth/session";
 import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { hashSecret, generateSessionToken } from "@/lib/security/crypto";
+import { recordAudit } from "@/lib/audit";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 export async function GET(
   req: NextRequest,
@@ -18,9 +20,10 @@ export async function GET(
 
   const url = new URL(req.url);
   const envId = url.searchParams.get("envId");
-  const where: Record<string, unknown> = {};
-  if (envId) where.environmentId = envId;
-  else where.environment = { projectId };
+  const where: Record<string, unknown> = {
+    projectId,
+    ...(envId ? { environmentId: envId } : {}),
+  };
 
   const endpoints = await db.webhookEndpoint.findMany({
     where,
@@ -64,9 +67,15 @@ export async function POST(
   try {
     parsed = createSchema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
+  const environment = await db.environment.findUnique({
+    where: { id: parsed.environmentId },
+  });
+  if (!environment || environment.projectId !== projectId) {
+    return err("NOT_FOUND", "محیط یافت نشد.", 404);
+  }
+
   // Basic SSRF protection: block obvious internal IPs
   const u = new URL(parsed.url);
   if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname.startsWith("192.168.") || u.hostname.startsWith("10.") || u.hostname.startsWith("169.254.")) {
@@ -87,6 +96,18 @@ export async function POST(
       signingSecret,
       status: "active",
     },
+  });
+
+  await recordAudit({
+    actorId: user.id,
+    action: "webhook_endpoint.create",
+    resourceType: "webhook_endpoint",
+    resourceId: endpoint.id,
+    organizationId: ctx.organization.id,
+    projectId,
+    environmentId: parsed.environmentId,
+    request: req,
+    metadata: { url: endpoint.url, events: parsed.events },
   });
 
   // Return the raw secret ONCE

@@ -8,11 +8,11 @@ carefully before your first production launch.
 Before going to production, verify:
 
 - [ ] **Database**: PostgreSQL (not SQLite) — see `docs/postgresql-migration.md`
-- [ ] **Secrets**: `SESSION_SECRET` and `APP_ENCRYPTION_KEY` are set to long random strings (≥32 chars)
+- [ ] **Secrets**: `SESSION_SECRET`, `APP_ENCRYPTION_KEY`, and `BILLING_CONFIG_KEY` are set to long random strings (`BILLING_CONFIG_KEY` at least 16 characters)
 - [ ] **Cookie security**: `secure: true` for session cookies (auto-set when `NODE_ENV=production`)
 - [ ] **HTTPS**: Reverse proxy terminates TLS; HSTS enabled
 - [ ] **CORS**: `CORS_ALLOWED_ORIGINS` set to your real domains (not `*`)
-- [ ] **Billing providers**: Mock adapters replaced with real CafeBazaar/Myket API calls
+- [ ] **Billing providers**: each production environment has a live Cafe Bazaar or Myket row with package name and store credentials
 - [ ] **Storage**: Local filesystem replaced with S3-compatible backend
 - [ ] **Notification providers**: Mock SMS/Email/Push replaced with real providers
 - [ ] **Backups**: Daily PostgreSQL backups configured and tested (pg_dump + restore)
@@ -118,6 +118,43 @@ FCM_SERVER_KEY=...
 LOG_LEVEL=info
 SENTRY_DSN=https://...
 ```
+
+## Scheduled Jobs
+
+Subscription reconciliation (expiring subscriptions whose paid period has
+ended, and finalizing `cancelAtPeriodEnd`) must run regularly:
+
+- **Self-hosted (Docker/PM2)**: the in-process scheduler runs automatically on
+  server boot (every 15 minutes). Override the interval with
+  `BILLING_EXPIRY_INTERVAL_MS`; set it to `0` to disable and rely on an external
+  cron instead.
+- **External cron / Vercel Cron**: `POST /api/cron/billing-expiry` with
+  `Authorization: Bearer <CRON_SECRET>`. In production the request is rejected
+  unless `CRON_SECRET` is set and matches.
+
+The sweep is idempotent and safe to run on multiple instances.
+
+## Billing Key Rotation
+
+`BILLING_CONFIG_KEY` encrypts Cafe Bazaar and Myket credentials. To rotate it:
+
+1. Set `BILLING_CONFIG_KEY=<new>` and `BILLING_CONFIG_KEY_PREVIOUS=<old>`.
+2. Run `npx tsx scripts/rotate-billing-key.ts` (re-seals every provider row).
+3. Remove `BILLING_CONFIG_KEY_PREVIOUS` and restart.
+
+During the window the app reads with the new key and falls back to the previous
+one, so no request fails while the rows are being re-encrypted.
+
+## Refunds
+
+A refund is a manual revoke (Cafe Bazaar and Myket do not send refund webhooks).
+Use the dashboard "ابطال" (revoke) action on a subscription, or the API:
+
+- `POST /api/projects/:projectId/subscriptions/:subId/refund`
+- `POST /api/projects/:projectId/purchases/:purchaseId/refund`
+
+Revoked subscriptions and refunded purchases stop granting entitlements
+immediately.
 
 ## Health Checks
 

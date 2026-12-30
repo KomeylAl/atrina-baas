@@ -250,7 +250,7 @@ async function main() {
       billingPeriodCount: 1,
       price: 50000,
       currency: "IRR",
-      features: JSON.stringify({ priority: "high" }),
+      features: { priority: "high" },
       status: "active",
     },
   });
@@ -263,7 +263,7 @@ async function main() {
       billingPeriodCount: 1,
       price: 480000,
       currency: "IRR",
-      features: JSON.stringify({ priority: "highest", discount: "20%" }),
+      features: { priority: "highest", discount: "20%" },
       status: "active",
     },
   });

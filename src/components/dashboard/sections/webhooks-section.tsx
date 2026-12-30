@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Webhook, Plus, Trash2, Loader2, Send, AlertCircle } from "lucide-react";
+import { Webhook, Plus, Trash2, Loader2, Send, AlertCircle, Pencil, RefreshCw, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { SectionLoading, EmptyState, EnvPicker, SectionHeader } from "@/components/dashboard/widgets/common";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -15,6 +15,13 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 type EndpointRow = {
   id: string;
@@ -54,6 +61,12 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
   const [testEventType, setTestEventType] = useState("test.event");
   const [testPayload, setTestPayload] = useState("{}");
   const [secretResult, setSecretResult] = useState<string | null>(null);
+  const [editingEndpoint, setEditingEndpoint] = useState<EndpointRow | null>(null);
+  const [editUrl, setEditUrl] = useState("");
+  const [editEvents, setEditEvents] = useState("");
+  const [editStatus, setEditStatus] = useState("active");
+  const [savingEndpoint, setSavingEndpoint] = useState(false);
+  const [replaying, setReplaying] = useState<string | null>(null);
 
   const { data: endpointsData, isLoading } = useQuery<{ endpoints: EndpointRow[] }>({
     queryKey: ["project-webhooks", projectId, envId],
@@ -121,6 +134,83 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
     }
     toast.success("endopoint حذف شد");
     qc.invalidateQueries({ queryKey: ["project-webhooks", projectId, envId] });
+  }
+
+  function startEditEndpoint(endpoint: EndpointRow) {
+    setEditingEndpoint(endpoint);
+    setEditUrl(endpoint.url);
+    setEditEvents(JSON.stringify(endpoint.events));
+    setEditStatus(endpoint.status);
+  }
+
+  async function handleSaveEndpoint() {
+    if (!editingEndpoint) return;
+    if (!editUrl.startsWith("http")) {
+      toast.error("URL نامعتبر است");
+      return;
+    }
+    let parsedEvents: string[];
+    try {
+      parsedEvents = JSON.parse(editEvents);
+      if (!Array.isArray(parsedEvents) || parsedEvents.length === 0) throw new Error("empty");
+    } catch {
+      toast.error("رویدادها باید آرایه JSON باشند");
+      return;
+    }
+    setSavingEndpoint(true);
+    try {
+      const response = await fetch(
+        `/api/projects/${projectId}/webhooks/endpoints/${editingEndpoint.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: editUrl, events: parsedEvents, status: editStatus }),
+        }
+      );
+      const json = await response.json();
+      if (!response.ok) {
+        toast.error(json.error?.message ?? "ذخیره endpoint ناموفق بود");
+        return;
+      }
+      toast.success("endpoint ذخیره شد");
+      setEditingEndpoint(null);
+      qc.invalidateQueries({ queryKey: ["project-webhooks", projectId, envId] });
+    } finally {
+      setSavingEndpoint(false);
+    }
+  }
+
+  async function handleRotateSecret(id: string) {
+    const response = await fetch(
+      `/api/projects/${projectId}/webhooks/endpoints/${id}/rotate-secret`,
+      { method: "POST" }
+    );
+    const json = await response.json();
+    if (!response.ok) {
+      toast.error(json.error?.message ?? "چرخش کلید امضا ناموفق بود");
+      return;
+    }
+    setSecretResult(json.data.signingSecret);
+    toast.success("کلید امضای جدید صادر شد");
+  }
+
+  async function replayDelivery(id: string) {
+    setReplaying(id);
+    try {
+      const response = await fetch(
+        `/api/projects/${projectId}/webhooks/deliveries/${id}/replay`,
+        { method: "POST" }
+      );
+      const json = await response.json();
+      if (!response.ok) {
+        toast.error(json.error?.message ?? "ارسال مجدد ناموفق بود");
+        return;
+      }
+      toast.success("ارسال مجدد انجام شد");
+      qc.invalidateQueries({ queryKey: ["project-webhook-deliveries", projectId] });
+    } finally {
+      setReplaying(null);
+    }
   }
 
   async function handleTest() {
@@ -201,6 +291,12 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
                         }}>
                           <Send className="size-3" /> تست
                         </Button>
+                        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => startEditEndpoint(e)}>
+                          <Pencil className="size-3" /> ویرایش
+                        </Button>
+                        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => handleRotateSecret(e.id)}>
+                          <KeyRound className="size-3" /> Secret
+                        </Button>
                         <Button size="sm" variant="ghost" className="text-destructive h-7" onClick={() => handleDelete(e.id)}>
                           <Trash2 className="size-3" />
                         </Button>
@@ -227,6 +323,7 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
                       <th className="text-right px-4 py-3 font-medium">کد پاسخ</th>
                       <th className="text-right px-4 py-3 font-medium">وضعیت</th>
                       <th className="text-right px-4 py-3 font-medium">زمان</th>
+                      <th className="text-right px-4 py-3 font-medium">عملیات</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
@@ -237,6 +334,22 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
                         <td className="px-4 py-3 text-xs">{d.responseCode ?? "—"}</td>
                         <td className="px-4 py-3"><StatusBadge value={d.status} /></td>
                         <td className="px-4 py-3 text-xs text-muted-foreground">{timeAgo(d.createdAt)}</td>
+                        <td className="px-4 py-3">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 text-xs gap-1"
+                            disabled={replaying === d.id}
+                            onClick={() => replayDelivery(d.id)}
+                          >
+                            {replaying === d.id ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="size-3" />
+                            )}
+                            ارسال مجدد
+                          </Button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -247,7 +360,13 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
         </TabsContent>
       </Tabs>
 
-      <Dialog open={createOpen} onOpenChange={(v) => { setCreateOpen(v); if (!v) setSecretResult(null); }}>
+      <Dialog
+        open={createOpen || secretResult !== null}
+        onOpenChange={(v) => {
+          setCreateOpen(v);
+          if (!v) setSecretResult(null);
+        }}
+      >
         <DialogContent>
           {!secretResult ? (
             <>
@@ -275,7 +394,7 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
           ) : (
             <>
               <DialogHeader>
-                <DialogTitle>endpoint ساخته شد</DialogTitle>
+                <DialogTitle>کلید امضای endpoint</DialogTitle>
                 <DialogDescription>این signing secret فقط یک بار نمایش داده می‌شود.</DialogDescription>
               </DialogHeader>
               <div className="font-mono text-xs bg-card border border-border/60 rounded-lg p-3 break-all">
@@ -290,6 +409,59 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
               </DialogFooter>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={editingEndpoint !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingEndpoint(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>ویرایش endpoint</DialogTitle>
+            <DialogDescription>
+              آدرس، رویدادهای مشترک و وضعیت endpoint را تغییر دهید.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div>
+              <Label>URL</Label>
+              <Input
+                value={editUrl}
+                onChange={(event) => setEditUrl(event.target.value)}
+                className="mt-1.5 font-mono"
+                dir="ltr"
+              />
+            </div>
+            <div>
+              <Label>رویدادها (JSON)</Label>
+              <Input
+                value={editEvents}
+                onChange={(event) => setEditEvents(event.target.value)}
+                className="mt-1.5 font-mono"
+                dir="ltr"
+              />
+            </div>
+            <div>
+              <Label>وضعیت</Label>
+              <Select value={editStatus} onValueChange={setEditStatus}>
+                <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">فعال</SelectItem>
+                  <SelectItem value="inactive">غیرفعال</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingEndpoint(null)}>انصراف</Button>
+            <Button onClick={handleSaveEndpoint} disabled={savingEndpoint} className="gap-2">
+              {savingEndpoint && <Loader2 className="size-4 animate-spin" />}
+              ذخیره
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

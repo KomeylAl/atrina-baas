@@ -161,7 +161,7 @@ export class HttpClient {
       json = text;
     }
     if (!res.ok) {
-      const errObj = (json as { error?: { code: string; message: string } }) | null;
+      const errObj = json as { error?: { code: string; message: string } } | null;
       const code = errObj?.error?.code ?? "HTTP_ERROR";
       const message = errObj?.error?.message ?? `HTTP ${res.status}`;
       throw new AtrinaError(code, message, res.status, json);

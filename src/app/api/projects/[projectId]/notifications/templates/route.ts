@@ -3,8 +3,10 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth/session";
 import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
+import { recordAudit } from "@/lib/audit";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 export async function GET(
   req: NextRequest,
@@ -17,9 +19,10 @@ export async function GET(
 
   const url = new URL(req.url);
   const envId = url.searchParams.get("envId");
-  const where: Record<string, unknown> = {};
-  if (envId) where.environmentId = envId;
-  else where.environment = { projectId };
+  const where: Record<string, unknown> = {
+    environment: { projectId },
+    ...(envId ? { environmentId: envId } : {}),
+  };
 
   const templates = await db.notificationTemplate.findMany({
     where,
@@ -64,8 +67,7 @@ export async function POST(
   try {
     parsed = createSchema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
   const env = await db.environment.findUnique({ where: { id: parsed.environmentId } });
   if (!env || env.projectId !== projectId) return err("NOT_FOUND", "محیط یافت نشد.", 404);
@@ -82,13 +84,18 @@ export async function POST(
       status: "active",
     },
   });
-  return ok({ template });
-}
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ projectId: string; templateId: string }> }
-) {
-  // Reuse the [templateId] route handler via this endpoint if needed.
-  return ok({ ok: true });
+  await recordAudit({
+    actorId: user.id,
+    action: "notification_template.create",
+    resourceType: "notification_template",
+    resourceId: template.id,
+    organizationId: ctx.organization.id,
+    projectId,
+    environmentId: env.id,
+    request: req,
+    metadata: { code: template.code, channel: template.channel },
+  });
+
+  return ok({ template });
 }

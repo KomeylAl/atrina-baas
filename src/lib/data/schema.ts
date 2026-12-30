@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 /**
  * Column types — comprehensive list of types supported by Atrina BaaS data API.
@@ -124,8 +125,7 @@ export function validateSchema(input: unknown): { ok: true; schema: SchemaDefini
     }
     return { ok: true, schema: parsed as SchemaDefinition };
   } catch (e) {
-    const zErr = e as { errors?: Array<{ message: string }> };
-    return { ok: false, error: zErr.errors?.[0]?.message ?? "اسکیمای نامعتبر" };
+    return { ok: false, error: firstZodIssue(e) ?? "اسکیمای نامعتبر" };
   }
 }
 

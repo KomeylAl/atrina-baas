@@ -25,8 +25,9 @@ import {
   ChevronDown,
   ChevronUp,
   Send,
+  Download,
 } from "lucide-react";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { SectionLoading, EnvPicker, SectionHeader } from "@/components/dashboard/widgets/common";
 import { generateSnippet, SNIPPET_LANGS, type SnippetLang, type SnippetInput } from "@/lib/api/snippets";
@@ -52,6 +53,7 @@ type ApiResponse = {
   environments: Array<{ id: string; name: string; slug: string; type: string }>;
   publishableKeyPrefix: string;
   endpoints: Endpoint[];
+  openApi: Record<string, unknown>;
 };
 
 const METHOD_COLORS: Record<string, string> = {
@@ -123,6 +125,23 @@ export function ApiReferenceSection({ projectId }: { projectId: string }) {
               <span className="text-xs text-muted-foreground">محیط فعلی</span>
               <Badge variant="outline">{data.env.name}</Badge>
               <Badge variant="outline">{data.env.slug}</Badge>
+              <Button
+                size="sm"
+                variant="outline"
+                className="ms-auto gap-1.5"
+                onClick={() => {
+                  const blob = new Blob([JSON.stringify(data.openApi, null, 2)], { type: "application/json" });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "atrina-openapi.json";
+                  link.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <Download className="size-4" />
+                دانلود OpenAPI
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -351,6 +370,7 @@ function sampleBody(ep: Endpoint): Record<string, unknown> | null {
       purchaseToken: "demo_v_test001",
       storeProductId: "pro_monthly_v1",
       provider: "cafebazaar",
+      productType: "inapp",
     };
   }
   if (ep.method === "POST" && ep.path.startsWith("/data/")) {
@@ -415,12 +435,10 @@ function TryItOutDialog({
 
   const [credentialId, setCredentialId] = useState<string>("");
 
-  // Auto-select first matching credential
-  useEffect(() => {
-    if (sortedCreds.length && !credentialId) {
-      setCredentialId(sortedCreds[0].id);
-    }
-  }, [sortedCreds, credentialId]);
+  // Auto-select the first matching credential (adjust state during render).
+  if (sortedCreds.length && !credentialId) {
+    setCredentialId(sortedCreds[0].id);
+  }
 
   async function run() {
     if (loading) return;

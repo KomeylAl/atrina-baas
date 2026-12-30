@@ -5,6 +5,7 @@ import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 export async function GET(
   req: NextRequest,
@@ -64,25 +65,28 @@ export async function GET(
 
 const updateSchema = z.object({
   status: z.enum(["active", "blocked", "pending", "deleted"]).optional(),
-  displayName: z.string().min(1).max(80).nullable(),
+  displayName: z.string().min(1).max(80).nullable().optional(),
 });
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: Promise<{ projectId: string; userId: string }> }
+  { params }: { params: Promise<{ projectId: string }> }
 ) {
   const user = await requireUser();
-  const { projectId, userId } = await params;
+  const { projectId } = await params;
+  const userId = new URL(req.url).searchParams.get("userId");
+  if (!userId) return err("VALIDATION_ERROR", "شناسه کاربر لازم است.", 422);
   const ctx = await resolveProjectForUser(user, projectId);
   if (!ctx) return err("NOT_FOUND", "پروژه یافت نشد.", 404);
   const denied = rejectRole(ctx.role, "write");
   if (denied) return denied;
+  const existing = await db.projectUser.findFirst({ where: { id: userId, projectId } });
+  if (!existing) return err("NOT_FOUND", "کاربر یافت نشد.", 404);
   let parsed;
   try {
     parsed = updateSchema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
   const updated = await db.projectUser.update({
     where: { id: userId },

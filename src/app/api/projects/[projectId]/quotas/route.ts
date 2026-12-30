@@ -6,6 +6,7 @@ import { rejectRole } from "@/lib/auth/roles";
 import { QUOTA_METRICS, getCurrentUsage, type QuotaMetric } from "@/lib/quotas";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 export async function GET(
   req: NextRequest,
@@ -66,8 +67,7 @@ export async function PUT(
   try {
     parsed = updateSchema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
   const env = await db.environment.findUnique({ where: { id: parsed.environmentId } });
   if (!env || env.projectId !== projectId) return err("NOT_FOUND", "محیط یافت نشد.", 404);

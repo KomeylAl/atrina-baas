@@ -1,27 +1,32 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { hashPassword } from "@/lib/security/crypto";
+import { hashPassword, hashSecret } from "@/lib/security/crypto";
 import { resolveDataPlaneContext } from "@/lib/auth/project/data-plane";
+import { isPasswordResetUsable } from "@/lib/auth/password-reset";
+import { recordAudit } from "@/lib/audit";
+import { checkRateLimitOrError } from "@/lib/security/rate-limit";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
 
 const schema = z.object({
   email: z.string().email().max(255).transform((s) => s.toLowerCase().trim()),
   newPassword: z.string().min(8).max(128),
-  // Mock: a reset token. In a real impl we'd verify the token signature.
-  resetToken: z.string().min(1).max(256).optional(),
+  resetToken: z.string().min(20).max(256),
 });
 
 export async function POST(req: NextRequest) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر است.", 401);
 
-  let parsed;
+  const rl = await checkRateLimitOrError(ctx.credential.id, "auth.password_reset", 10, 60_000);
+  if (rl) return rl;
+
+  let parsed: z.infer<typeof schema>;
   try {
     parsed = schema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    const message = e instanceof z.ZodError ? e.issues[0]?.message : null;
+    return err("VALIDATION_ERROR", message ?? "ورودی نامعتبر", 422);
   }
 
   const user = await db.projectUser.findUnique({
@@ -33,20 +38,58 @@ export async function POST(req: NextRequest) {
       },
     },
   });
-  if (!user) return err("NOT_FOUND", "حساب یافت نشد.", 404);
+  if (!user) return err("INVALID_TOKEN", "توکن بازنشانی نامعتبر یا منقضی شده است.", 400);
 
-  // Mock: in real impl, verify the reset token signature and expiry here.
-  // For demo, we accept any non-empty resetToken.
-  if (!parsed.resetToken) return err("INVALID_TOKEN", "توکن بازنشانی نامعتبر است.", 400);
+  const reset = await db.projectPasswordReset.findUnique({
+    where: { tokenHash: hashSecret(parsed.resetToken) },
+  });
+
+  // The token must belong to this exact user and still be usable.
+  if (
+    !reset ||
+    reset.projectUserId !== user.id ||
+    !isPasswordResetUsable(reset)
+  ) {
+    return err("INVALID_TOKEN", "توکن بازنشانی نامعتبر یا منقضی شده است.", 400);
+  }
+
+  // Consume the token atomically before touching the password.
+  const consumed = await db.projectPasswordReset.updateMany({
+    where: { id: reset.id, usedAt: null },
+    data: { usedAt: new Date() },
+  });
+  if (consumed.count !== 1) {
+    return err("INVALID_TOKEN", "توکن بازنشانی نامعتبر یا منقضی شده است.", 400);
+  }
 
   await db.projectUser.update({
     where: { id: user.id },
     data: { passwordHash: hashPassword(parsed.newPassword) },
   });
-  // Revoke all sessions
+
+  // A password change ends every existing session.
   await db.projectSession.updateMany({
     where: { userId: user.id, revokedAt: null },
     data: { revokedAt: new Date() },
+  });
+
+  // Any other outstanding reset token is now useless.
+  await db.projectPasswordReset.updateMany({
+    where: { projectUserId: user.id, usedAt: null },
+    data: { usedAt: new Date() },
+  });
+
+  await recordAudit({
+    actorType: "api_credential",
+    actorId: ctx.credential.id,
+    action: "project_user.password_reset",
+    resourceType: "project_user",
+    resourceId: user.id,
+    organizationId: ctx.project.organizationId,
+    projectId: ctx.project.id,
+    environmentId: ctx.environment.id,
+    request: req,
+    metadata: { email: parsed.email },
   });
 
   return ok({ ok: true });

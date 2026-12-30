@@ -51,5 +51,7 @@ test
 prompt
 
 server.log
+# Local object storage for uploads
+/.storage/
 # Skills directory
 /skills/

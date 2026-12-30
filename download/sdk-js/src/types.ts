@@ -29,8 +29,8 @@ export type DataRecord = {
   updatedAt: string;
 };
 
-export type DataListResponse = {
-  records: DataRecord[];
+export type DataListResponse<T extends Record<string, unknown> = Record<string, unknown>> = {
+  records: Array<DataRecord & { data: T }>;
   total: number;
   page: number;
   pageSize: number;

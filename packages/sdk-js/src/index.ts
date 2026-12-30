@@ -35,11 +35,13 @@
  * ```
  */
 
-export { HttpClient } from "./client";
-export { Auth } from "./auth";
-export { Data, Table } from "./data";
-export { Billing } from "./billing";
-export { Storage } from "./storage";
+import { HttpClient } from "./client";
+import { Auth } from "./auth";
+import { Data, Table } from "./data";
+import { Billing } from "./billing";
+import { Storage } from "./storage";
+
+export { HttpClient, Auth, Data, Table, Billing, Storage };
 export * from "./types";
 
 export type AtrinaConfig = {

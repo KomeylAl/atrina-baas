@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { safeCompare, hashSecret } from "@/lib/security/crypto";
+import { err } from "@/lib/api/response";
 import type { PlatformUser, UserSession, OrganizationMember, Organization } from "@prisma/client";
 
 const SESSION_COOKIE = "atrina_session";
@@ -66,12 +67,14 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     email: user.email,
     displayName: user.displayName,
     status: user.status,
-    memberships: user.organizationMembers.map((m) => ({
-      id: m.id,
-      role: m.role,
-      status: m.status,
-      organization: m.organization,
-    })),
+    memberships: user.organizationMembers
+      .filter((m) => m.organization.status !== "deleted")
+      .map((m) => ({
+        id: m.id,
+        role: m.role,
+        status: m.status,
+        organization: m.organization,
+      })),
   };
 }
 
@@ -81,10 +84,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) {
-    throw new Response(JSON.stringify({ error: "unauthorized" }), {
-      status: 401,
-      headers: { "content-type": "application/json" },
-    });
+    throw err("UNAUTHORIZED", "نشست شما منقضی شده است. دوباره وارد شوید.", 401);
   }
   return user;
 }

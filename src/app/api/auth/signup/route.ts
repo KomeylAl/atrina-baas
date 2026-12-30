@@ -6,6 +6,7 @@ import { recordAudit } from "@/lib/audit";
 import { err, ok } from "@/lib/api/response";
 import { slugify, uniqueSlug } from "@/lib/utils/slug";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 const schema = z.object({
   email: z.string().email().max(255).transform((s) => s.toLowerCase().trim()),
@@ -20,8 +21,7 @@ export async function POST(req: NextRequest) {
   try {
     parsed = schema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    const msg = zErr.errors?.[0]?.message ?? "ورودی نامعتبر است";
+    const msg = firstZodIssue(e) ?? "ورودی نامعتبر است";
     return err("VALIDATION_ERROR", msg, 422);
   }
 

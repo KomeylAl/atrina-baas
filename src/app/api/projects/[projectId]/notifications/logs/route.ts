@@ -15,9 +15,10 @@ export async function GET(
 
   const url = new URL(req.url);
   const envId = url.searchParams.get("envId");
-  const where: Record<string, unknown> = {};
-  if (envId) where.environmentId = envId;
-  else where.environment = { projectId };
+  const where: Record<string, unknown> = {
+    projectId,
+    ...(envId ? { environmentId: envId } : {}),
+  };
 
   const logs = await db.notificationLog.findMany({
     where,

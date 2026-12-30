@@ -6,6 +6,7 @@ import { checkRateLimitOrError } from "@/lib/security/rate-limit";
 import { err, ok } from "@/lib/api/response";
 import { recordAudit } from "@/lib/audit";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 const schema = z.object({
   email: z.string().email().max(255).transform((s) => s.toLowerCase().trim()),
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر است.", 401);
 
   // Rate limit: 10 logins/min per apiKey
-  const rl = checkRateLimitOrError(ctx.credential.id, "auth.login", 10, 60_000);
+  const rl = await checkRateLimitOrError(ctx.credential.id, "auth.login", 10, 60_000);
   if (rl) return rl;
 
   if (ctx.credential.kind !== "publishable") {
@@ -28,8 +29,7 @@ export async function POST(req: NextRequest) {
   try {
     parsed = schema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
 
   const user = await db.projectUser.findUnique({

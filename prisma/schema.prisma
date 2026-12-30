@@ -27,8 +27,8 @@ model PlatformUser {
   updatedAt       DateTime  @updatedAt
 
   organizationMembers OrganizationMember[]
-  auditLogs           AuditLog[]            @relation("AuditActor")
-  createdCredentials   ApiCredential[]      @relation("CredentialCreator")
+  auditLogs           AuditLog[]           @relation("AuditActor")
+  createdCredentials  ApiCredential[]      @relation("CredentialCreator")
   createdProjects     Project[]            @relation("ProjectCreator")
   sessions            UserSession[]
 
@@ -36,15 +36,15 @@ model PlatformUser {
 }
 
 model UserSession {
-  id           String   @id @default(cuid())
-  userId       String
-  tokenHash    String   @unique
-  userAgent    String?
-  ipAddress    String?
-  expiresAt    DateTime
-  revokedAt    DateTime?
-  createdAt    DateTime @default(now())
-  lastUsedAt   DateTime @default(now())
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
 
   user PlatformUser @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -76,10 +76,10 @@ model OrganizationMember {
   userId         String
   role           String   @default("developer")
   status         String   @default("active")
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         PlatformUser @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, userId])
@@ -99,15 +99,15 @@ model Project {
   updatedAt      DateTime  @updatedAt
   deletedAt      DateTime?
 
-  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  createdBy    PlatformUser   @relation("ProjectCreator", fields: [createdById], references: [id])
-  environments Environment[]
-  auditLogs    AuditLog[]
-  usageEvents  UsageEvent[]
-  products     Product[]
-  entitlements Entitlement[]
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy      PlatformUser    @relation("ProjectCreator", fields: [createdById], references: [id])
+  environments   Environment[]
+  auditLogs      AuditLog[]
+  usageEvents    UsageEvent[]
+  products       Product[]
+  entitlements   Entitlement[]
   storageObjects StorageObject[]
-  projectUsers ProjectUser[]
+  projectUsers   ProjectUser[]
 
   @@unique([organizationId, slug])
   @@index([organizationId])
@@ -124,17 +124,17 @@ model Environment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   credentials ApiCredential[]
 
-  projectUsers     ProjectUser[]
-  billingProviders BillingProvider[]
-  dataTables       DataTable[]
+  projectUsers          ProjectUser[]
+  billingProviders      BillingProvider[]
+  dataTables            DataTable[]
   notificationTemplates NotificationTemplate[]
-  notificationLogs  NotificationLog[]
-  webhookEndpoints  WebhookEndpoint[]
-  quotas           Quota[]
-  storageObjects   StorageObject[]
+  notificationLogs      NotificationLog[]
+  webhookEndpoints      WebhookEndpoint[]
+  quotas                Quota[]
+  storageObjects        StorageObject[]
 
   @@unique([projectId, slug])
   @@index([projectId])
@@ -159,8 +159,8 @@ model ApiCredential {
   createdAt     DateTime  @default(now())
   revokedAt     DateTime?
 
-  environment Environment     @relation(fields: [environmentId], references: [id], onDelete: Cascade)
-  createdBy   PlatformUser   @relation("CredentialCreator", fields: [createdById], references: [id])
+  environment Environment  @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  createdBy   PlatformUser @relation("CredentialCreator", fields: [createdById], references: [id])
 
   @@index([environmentId])
   @@index([status])
@@ -185,8 +185,8 @@ model AuditLog {
   metadata       String?
   createdAt      DateTime @default(now())
 
-  actor       PlatformUser? @relation("AuditActor", fields: [actorId], references: [id])
-  project     Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  actor   PlatformUser? @relation("AuditActor", fields: [actorId], references: [id])
+  project Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@index([projectId])
@@ -208,8 +208,8 @@ model UsageEvent {
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  @@index([projectId, environmentId, occurredAt])
   @@unique([projectId, environmentId, metric, idempotencyKey])
+  @@index([projectId, environmentId, occurredAt])
   @@map("usage_events")
 }
 
@@ -227,16 +227,18 @@ model ProjectUser {
   status          String    @default("active")
   emailVerifiedAt DateTime?
   phoneVerifiedAt DateTime?
-  metadata        String?
+  metadata        Json?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   lastSignInAt    DateTime?
 
-  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
-  sessions    ProjectSession[]
-  subscriptions Subscription[]
-  purchases    Purchase[]
+  project        Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environment    Environment            @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  sessions       ProjectSession[]
+  subscriptions  Subscription[]
+  purchases      Purchase[]
+  passwordResets ProjectPasswordReset[]
+  balances       EntitlementBalance[]
 
   @@unique([projectId, environmentId, email])
   @@index([projectId, environmentId])
@@ -244,15 +246,15 @@ model ProjectUser {
 }
 
 model ProjectSession {
-  id           String    @id @default(cuid())
-  userId       String
-  tokenHash    String    @unique
-  userAgent    String?
-  ipAddress    String?
-  expiresAt    DateTime
-  revokedAt    DateTime?
-  createdAt    DateTime  @default(now())
-  lastUsedAt   DateTime  @default(now())
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
 
   user ProjectUser @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -260,36 +262,55 @@ model ProjectSession {
   @@map("project_sessions")
 }
 
+/**
+ * Single-use, short-lived password reset tokens.
+ * Only the SHA-256 hash is stored; the raw token is returned once (development)
+ * or delivered through a notification provider (production).
+ */
+model ProjectPasswordReset {
+  id            String    @id @default(cuid())
+  projectUserId String
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  user ProjectUser @relation(fields: [projectUserId], references: [id], onDelete: Cascade)
+
+  @@index([projectUserId, usedAt])
+  @@map("project_password_resets")
+}
+
 // ============================================================
 // Phase 3: Data API
 // ============================================================
 model DataTable {
-  id              String   @id @default(cuid())
-  environmentId   String
-  name            String
-  displayName     String?
+  id               String   @id @default(cuid())
+  environmentId    String
+  name             String
+  displayName      String?
   schemaDefinition String
-  status          String   @default("active")
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  status           String   @default("active")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
-  policies   DataPolicy[]
-  records    DataRecord[]
+  environment Environment  @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  policies    DataPolicy[]
+  records     DataRecord[]
 
   @@unique([environmentId, name])
   @@map("data_tables")
 }
 
 model DataPolicy {
-  id              String   @id @default(cuid())
-  dataTableId     String
-  operation       String
-  subject         String
+  id               String   @id @default(cuid())
+  dataTableId      String
+  operation        String
+  subject          String
   policyDefinition String
-  enabled         Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  enabled          Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   table DataTable @relation(fields: [dataTableId], references: [id], onDelete: Cascade)
 
@@ -316,17 +337,18 @@ model DataRecord {
 // Phase 4: Billing
 // ============================================================
 model BillingProvider {
-  id                  String   @id @default(cuid())
-  environmentId       String
-  provider            String
-  displayName         String
-  status              String   @default("active")
-  configurationEnc    String
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  id               String   @id @default(cuid())
+  environmentId    String
+  provider         String
+  displayName      String
+  status           String   @default("active")
+  configurationEnc String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
 
+  @@unique([environmentId, provider])
   @@map("billing_providers")
 }
 
@@ -348,39 +370,51 @@ model Product {
 }
 
 model Plan {
-  id                   String   @id @default(cuid())
-  productId            String
-  code                 String
-  name                 String
-  billingPeriodUnit    String
-  billingPeriodCount   Int      @default(1)
-  price                Int
-  currency             String   @default("IRR")
-  status               String   @default("active")
-  features             String?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  productId          String
+  code               String
+  name               String
+  /**
+   * "subscription" (recurring) or "one_time" (non-consumable or consumable).
+   */
+  billingType        String   @default("subscription")
+  /**
+   * True when a one_time plan grants consumable credits instead of a permanent entitlement.
+   */
+  consumable         Boolean  @default(false)
+  billingPeriodUnit  String
+  billingPeriodCount Int      @default(1)
+  price              BigInt
+  currency           String   @default("IRR")
+  status             String   @default("active")
+  features           Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  product          Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product          Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
   providerProducts ProviderProduct[]
   subscriptions    Subscription[]
   purchases        Purchase[]
   planEntitlements PlanEntitlement[]
+  balances         EntitlementBalance[]
 
   @@unique([productId, code])
   @@map("plans")
 }
 
 model ProviderProduct {
-  id              String   @id @default(cuid())
-  planId          String
-  provider        String
-  storeProductId  String
-  environmentId   String
-  status          String   @default("active")
+  id             String @id @default(cuid())
+  planId         String
+  provider       String
+  storeProductId String
+  environmentId  String
+  status         String @default("active")
 
   plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
 
+  @@unique([environmentId, provider, storeProductId])
+  @@unique([planId, provider, environmentId])
+  @@index([planId])
   @@map("provider_products")
 }
 
@@ -389,49 +423,62 @@ model Purchase {
   projectId             String
   environmentId         String
   projectUserId         String
+  subscriptionId        String?
   provider              String
   providerTransactionId String?
   providerPurchaseToken String?
-  providerProductId      String?
+  providerProductId     String?
   planId                String?
   status                String    @default("pending")
-  amount                Int?
+  amount                BigInt?
   currency              String?
+  /**
+   * Dedupe key for replays. Subscriptions include the purchased period.
+   */
+  idempotencyKey        String?
   purchasedAt           DateTime?
   verifiedAt            DateTime?
   rawPayload            String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  user    ProjectUser @relation(fields: [projectUserId], references: [id], onDelete: Cascade)
-  plan    Plan?       @relation(fields: [planId], references: [id])
+  user         ProjectUser   @relation(fields: [projectUserId], references: [id], onDelete: Cascade)
+  plan         Plan?         @relation(fields: [planId], references: [id])
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
 
+  @@unique([provider, idempotencyKey])
   @@index([projectId, environmentId])
-  @@index([projectUserId])
+  @@index([projectUserId, createdAt])
+  @@index([planId])
+  @@index([subscriptionId])
+  @@index([provider, providerTransactionId])
   @@map("purchases")
 }
 
 model Subscription {
-  id                    String    @id @default(cuid())
-  projectId             String
-  environmentId         String
-  projectUserId         String
-  planId                String
-  provider              String
-  status                String    @default("pending")
-  currentPeriodStart    DateTime?
-  currentPeriodEnd      DateTime?
-  cancelAtPeriodEnd     Boolean   @default(false)
+  id                     String    @id @default(cuid())
+  projectId              String
+  environmentId          String
+  projectUserId          String
+  planId                 String
+  provider               String
+  status                 String    @default("pending")
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean   @default(false)
   providerSubscriptionId String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
-  user    ProjectUser @relation(fields: [projectUserId], references: [id], onDelete: Cascade)
-  plan    Plan        @relation(fields: [planId], references: [id])
-  events  SubscriptionEvent[]
+  user      ProjectUser         @relation(fields: [projectUserId], references: [id], onDelete: Cascade)
+  plan      Plan                @relation(fields: [planId], references: [id])
+  events    SubscriptionEvent[]
+  purchases Purchase[]
 
   @@index([projectId, environmentId])
   @@index([projectUserId])
+  @@index([planId])
+  @@index([status, currentPeriodEnd])
   @@map("subscriptions")
 }
 
@@ -445,15 +492,16 @@ model Entitlement {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project          Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
   planEntitlements PlanEntitlement[]
+  balances         EntitlementBalance[]
 
   @@unique([projectId, code])
   @@map("entitlements")
 }
 
 model PlanEntitlement {
-  id            String   @id @default(cuid())
+  id            String @id @default(cuid())
   planId        String
   entitlementId String
   value         String
@@ -465,16 +513,38 @@ model PlanEntitlement {
   @@map("plan_entitlements")
 }
 
+/**
+ * Running balance of a consumable entitlement for one user.
+ * A consumable (one_time) plan grants a numeric quantity per purchase; the
+ * balance is incremented on verification and decremented by the consume API.
+ */
+model EntitlementBalance {
+  id            String   @id @default(cuid())
+  projectUserId String
+  planId        String
+  entitlementId String
+  balance       BigInt   @default(0)
+  updatedAt     DateTime @updatedAt
+
+  user        ProjectUser @relation(fields: [projectUserId], references: [id], onDelete: Cascade)
+  plan        Plan        @relation(fields: [planId], references: [id], onDelete: Cascade)
+  entitlement Entitlement @relation(fields: [entitlementId], references: [id], onDelete: Cascade)
+
+  @@unique([projectUserId, planId, entitlementId])
+  @@index([projectUserId])
+  @@map("entitlement_balances")
+}
+
 model SubscriptionEvent {
-  id             String    @id @default(cuid())
-  subscriptionId String
-  eventType      String
-  source         String
-  idempotencyKey String?
+  id              String    @id @default(cuid())
+  subscriptionId  String
+  eventType       String
+  source          String
+  idempotencyKey  String?
   payloadRedacted String?
-  occurredAt     DateTime  @default(now())
-  processedAt    DateTime?
-  createdAt      DateTime  @default(now())
+  occurredAt      DateTime  @default(now())
+  processedAt     DateTime?
+  createdAt       DateTime  @default(now())
 
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
@@ -510,7 +580,7 @@ model StorageObject {
 // Phase 5: Notifications
 // ============================================================
 model NotificationTemplate {
-  id            String    @id @default(cuid())
+  id            String   @id @default(cuid())
   projectId     String
   environmentId String
   channel       String
@@ -518,9 +588,9 @@ model NotificationTemplate {
   name          String
   subject       String?
   body          String
-  status        String    @default("active")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  status        String   @default("active")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
 
@@ -529,20 +599,20 @@ model NotificationTemplate {
 }
 
 model NotificationLog {
-  id            String    @id @default(cuid())
-  projectId     String
-  environmentId String
-  channel       String
-  provider      String
-  templateCode  String?
-  recipient     String
-  recipientUserId String?
-  status        String    @default("pending")
-  attempts      Int       @default(0)
+  id                String    @id @default(cuid())
+  projectId         String
+  environmentId     String
+  channel           String
+  provider          String
+  templateCode      String?
+  recipient         String
+  recipientUserId   String?
+  status            String    @default("pending")
+  attempts          Int       @default(0)
   providerMessageId String?
-  errorMessage  String?
-  createdAt     DateTime  @default(now())
-  sentAt        DateTime?
+  errorMessage      String?
+  createdAt         DateTime  @default(now())
+  sentAt            DateTime?
 
   environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
 
@@ -554,33 +624,33 @@ model NotificationLog {
 // Phase 5: Webhooks
 // ============================================================
 model WebhookEndpoint {
-  id            String    @id @default(cuid())
+  id            String   @id @default(cuid())
   projectId     String
   environmentId String
   url           String
   events        String
   signingSecret String
-  status        String    @default("active")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  status        String   @default("active")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
-  deliveries WebhookDelivery[]
+  environment Environment       @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  deliveries  WebhookDelivery[]
 
   @@map("webhook_endpoints")
 }
 
 model WebhookDelivery {
-  id            String    @id @default(cuid())
-  endpointId    String
-  eventType     String
-  payload       String
-  status        String    @default("pending")
-  attempts      Int       @default(0)
-  responseCode  Int?
-  errorMessage   String?
-  createdAt     DateTime  @default(now())
-  deliveredAt   DateTime?
+  id           String    @id @default(cuid())
+  endpointId   String
+  eventType    String
+  payload      String
+  status       String    @default("pending")
+  attempts     Int       @default(0)
+  responseCode Int?
+  errorMessage String?
+  createdAt    DateTime  @default(now())
+  deliveredAt  DateTime?
 
   endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
 
@@ -591,14 +661,14 @@ model WebhookDelivery {
 // Phase 6: Quotas
 // ============================================================
 model Quota {
-  id            String    @id @default(cuid())
+  id            String   @id @default(cuid())
   projectId     String
   environmentId String
   metric        String
   limitValue    Int
-  period        String    @default("monthly")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  period        String   @default("monthly")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
 

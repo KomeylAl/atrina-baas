@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Users as UsersIcon, Search, Ban, Check, KeyRound, Loader2 } from "lucide-react";
+import { Users as UsersIcon, Search, Ban, Check, KeyRound, Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { SectionLoading, EmptyState, EnvPicker, SectionHeader } from "@/components/dashboard/widgets/common";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -39,6 +39,9 @@ export function UsersSection({ projectId, environments }: { projectId: string; e
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedUser, setSelectedUser] = useState<ProjectUserRow | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editStatus, setEditStatus] = useState("active");
+  const [savingUser, setSavingUser] = useState(false);
 
   const { data, isLoading } = useQuery<{ users: ProjectUserRow[] }>({
     queryKey: ["project-users", projectId, envId, search, statusFilter],
@@ -83,6 +86,40 @@ export function UsersSection({ projectId, environments }: { projectId: string; e
     qc.invalidateQueries({ queryKey: ["project-users", projectId, envId, search, statusFilter] });
   }
 
+  function startEdit(user: ProjectUserRow) {
+    setSelectedUser(user);
+    setEditName(user.displayName ?? "");
+    setEditStatus(user.status);
+  }
+
+  async function handleSaveUser() {
+    if (!selectedUser) return;
+    setSavingUser(true);
+    try {
+      const response = await fetch(
+        `/api/projects/${projectId}/users?userId=${selectedUser.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            displayName: editName.trim() || null,
+            status: editStatus,
+          }),
+        }
+      );
+      const json = await response.json();
+      if (!response.ok) {
+        toast.error(json.error?.message ?? "ذخیره کاربر ناموفق بود");
+        return;
+      }
+      toast.success("کاربر ذخیره شد");
+      setSelectedUser(null);
+      qc.invalidateQueries({ queryKey: ["project-users", projectId, envId, search, statusFilter] });
+    } finally {
+      setSavingUser(false);
+    }
+  }
+
   const users = data?.users ?? [];
 
   return (
@@ -99,12 +136,12 @@ export function UsersSection({ projectId, environments }: { projectId: string; e
           </div>
           <div className="flex items-center gap-2">
             <div className="relative flex-1 max-w-xs">
-              <Search className="size-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2" />
+              <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="جستجوی ایمیل…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pr-9 bg-card/40"
+                className="ps-9"
               />
             </div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -159,6 +196,9 @@ export function UsersSection({ projectId, environments }: { projectId: string; e
                     <td className="px-4 py-3"><StatusBadge value={u.status} /></td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1">
+                        <Button size="sm" variant="ghost" className="gap-1 h-7 text-xs" onClick={() => startEdit(u)}>
+                          <Pencil className="size-3" /> ویرایش
+                        </Button>
                         {u.status === "active" ? (
                           <Button size="sm" variant="ghost" className="text-destructive gap-1 h-7 text-xs" onClick={() => updateStatus(u, "blocked")}>
                             <Ban className="size-3" /> مسدود
@@ -180,6 +220,57 @@ export function UsersSection({ projectId, environments }: { projectId: string; e
           </CardContent>
         </Card>
       )}
+
+      <Dialog
+        open={selectedUser !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedUser(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>ویرایش کاربر پروژه</DialogTitle>
+            <DialogDescription>
+              نام نمایشی و وضعیت دسترسی کاربر را تغییر دهید.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div>
+              <Label>ایمیل</Label>
+              <Input value={selectedUser?.email ?? "—"} disabled className="mt-1.5 font-mono" dir="ltr" />
+            </div>
+            <div>
+              <Label htmlFor="project-user-name">نام نمایشی</Label>
+              <Input
+                id="project-user-name"
+                value={editName}
+                onChange={(event) => setEditName(event.target.value)}
+                className="mt-1.5"
+                autoFocus
+              />
+            </div>
+            <div>
+              <Label>وضعیت</Label>
+              <Select value={editStatus} onValueChange={setEditStatus}>
+                <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">فعال</SelectItem>
+                  <SelectItem value="blocked">مسدود</SelectItem>
+                  <SelectItem value="pending">در انتظار</SelectItem>
+                  <SelectItem value="deleted">حذف‌شده</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedUser(null)}>انصراف</Button>
+            <Button onClick={handleSaveUser} disabled={savingUser} className="gap-2">
+              {savingUser && <Loader2 className="size-4 animate-spin" />}
+              ذخیره
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

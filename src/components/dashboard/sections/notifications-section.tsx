@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Mail, Send, Trash2, Plus, Loader2, Bell } from "lucide-react";
+import { Mail, Send, Trash2, Plus, Loader2, Bell, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { SectionLoading, EmptyState, EnvPicker, SectionHeader } from "@/components/dashboard/widgets/common";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -60,6 +60,12 @@ export function NotificationsSection({ projectId, environments }: { projectId: s
   const [sendChannel, setSendChannel] = useState<"sms" | "email" | "push">("sms");
   const [sendTemplateCode, setSendTemplateCode] = useState("");
   const [sendRecipient, setSendRecipient] = useState("");
+  const [editingTemplate, setEditingTemplate] = useState<TemplateRow | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editSubject, setEditSubject] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [editStatus, setEditStatus] = useState("active");
+  const [savingTemplate, setSavingTemplate] = useState(false);
 
   const { data: templatesData, isLoading: templatesLoading } = useQuery<{ templates: TemplateRow[] }>({
     queryKey: ["project-templates", projectId, envId],
@@ -129,6 +135,48 @@ export function NotificationsSection({ projectId, environments }: { projectId: s
     }
     toast.success("قالب حذف شد");
     qc.invalidateQueries({ queryKey: ["project-templates", projectId, envId] });
+  }
+
+  function startEditTemplate(template: TemplateRow) {
+    setEditingTemplate(template);
+    setEditName(template.name);
+    setEditSubject(template.subject ?? "");
+    setEditBody(template.body);
+    setEditStatus(template.status);
+  }
+
+  async function handleSaveTemplate() {
+    if (!editingTemplate) return;
+    if (editName.trim().length < 2 || editBody.trim().length < 5) {
+      toast.error("نام و متن قالب الزامی است");
+      return;
+    }
+    setSavingTemplate(true);
+    try {
+      const response = await fetch(
+        `/api/projects/${projectId}/notifications/templates/${editingTemplate.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: editName.trim(),
+            subject: editSubject.trim() || null,
+            body: editBody,
+            status: editStatus,
+          }),
+        }
+      );
+      const json = await response.json();
+      if (!response.ok) {
+        toast.error(json.error?.message ?? "ذخیره قالب ناموفق بود");
+        return;
+      }
+      toast.success("قالب ذخیره شد");
+      setEditingTemplate(null);
+      qc.invalidateQueries({ queryKey: ["project-templates", projectId, envId] });
+    } finally {
+      setSavingTemplate(false);
+    }
   }
 
   async function handleSend() {
@@ -209,9 +257,14 @@ export function NotificationsSection({ projectId, environments }: { projectId: s
                     <div className="text-xs bg-card/60 border border-border/40 rounded p-2 mt-2 font-mono whitespace-pre-wrap max-h-32 overflow-y-auto">
                       {t.body}
                     </div>
-                    <Button size="sm" variant="ghost" className="text-destructive mt-2 text-xs gap-1" onClick={() => handleDeleteTemplate(t.id)}>
-                      <Trash2 className="size-3" /> حذف
-                    </Button>
+                    <div className="mt-2 flex items-center gap-1">
+                      <Button size="sm" variant="outline" className="text-xs gap-1" onClick={() => startEditTemplate(t)}>
+                        <Pencil className="size-3" /> ویرایش
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-destructive text-xs gap-1" onClick={() => handleDeleteTemplate(t.id)}>
+                        <Trash2 className="size-3" /> حذف
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               ))}
@@ -259,7 +312,7 @@ export function NotificationsSection({ projectId, environments }: { projectId: s
         <DialogContent>
           <DialogHeader>
             <DialogTitle>ساخت قالب پیام</DialogTitle>
-            <DialogDescription>از متغیرهای {{name}} در متن استفاده کنید.</DialogDescription>
+            <DialogDescription>از متغیرهای {"{{name}}"} در متن استفاده کنید.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">
             <div className="grid grid-cols-2 gap-2">
@@ -296,6 +349,67 @@ export function NotificationsSection({ projectId, environments }: { projectId: s
             <Button variant="outline" onClick={() => setCreateOpen(false)}>انصراف</Button>
             <Button onClick={handleCreateTemplate} disabled={creating} className="gap-2">
               {creating && <Loader2 className="size-4 animate-spin" />} ساخت قالب
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={editingTemplate !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingTemplate(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>ویرایش قالب پیام</DialogTitle>
+            <DialogDescription>
+              متن، عنوان و وضعیت قالب را تغییر دهید. کد و کانال قالب ثابت می‌مانند.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div>
+              <Label>نام</Label>
+              <Input
+                value={editName}
+                onChange={(event) => setEditName(event.target.value)}
+                className="mt-1.5"
+                autoFocus
+              />
+            </div>
+            <div>
+              <Label>عنوان (فقط ایمیل)</Label>
+              <Input
+                value={editSubject}
+                onChange={(event) => setEditSubject(event.target.value)}
+                className="mt-1.5"
+              />
+            </div>
+            <div>
+              <Label>متن</Label>
+              <textarea
+                value={editBody}
+                onChange={(event) => setEditBody(event.target.value)}
+                rows={6}
+                className="mt-1.5 w-full rounded-lg border border-input bg-card/45 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <Label>وضعیت</Label>
+              <Select value={editStatus} onValueChange={setEditStatus}>
+                <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">فعال</SelectItem>
+                  <SelectItem value="archived">بایگانی</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingTemplate(null)}>انصراف</Button>
+            <Button onClick={handleSaveTemplate} disabled={savingTemplate} className="gap-2">
+              {savingTemplate && <Loader2 className="size-4 animate-spin" />}
+              ذخیره
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,27 +1,29 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { useState } from "react";
 import {
+  Apple,
+  Check,
   Code2,
   Download,
-  Smartphone,
-  Apple,
-  Copy,
-  Check,
-  Terminal,
   Package,
+  Smartphone,
+  Sparkles,
+  Terminal,
 } from "lucide-react";
-import { useState, useMemo } from "react";
-import { SectionHeader } from "@/components/dashboard/widgets/common";
+import { PageHeader } from "@/components/dashboard/widgets/page-header";
+import { CodeBlock } from "@/components/common/code-block";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 type SDKInfo = {
   id: string;
   name: string;
+  shortName: string;
   icon: React.ComponentType<{ className?: string }>;
-  color: string;
+  tone: string;
+  ring: string;
   description: string;
   install: string;
   installLabel: string;
@@ -35,9 +37,12 @@ const SDKS: SDKInfo[] = [
   {
     id: "js",
     name: "JavaScript / TypeScript",
+    shortName: "JS / TS",
     icon: Code2,
-    color: "text-warning",
-    description: "SDK کامل برای وب و Node.js با TypeScript types، retry logic و error handling.",
+    tone: "border-warning/25 bg-warning/10 text-warning",
+    ring: "ring-warning/30 border-warning/45",
+    description:
+      "SDK کامل برای وب و Node.js با TypeScript types، retry logic و error handling.",
     install: "npm install @atrina/baas-sdk",
     installLabel: "نصب با npm",
     quickStart: `import { Atrina } from "@atrina/baas-sdk";
@@ -68,13 +73,15 @@ const result = await atrina.billing.verifyPurchase({
 });`,
     fileName: "sdk-js/",
     filePath: "/download/sdk-js/src/index.ts",
-    fileSize: "~8 KB (6 فایل)",
+    fileSize: "~8 KB · 6 فایل",
   },
   {
     id: "android",
     name: "Android (Kotlin)",
+    shortName: "Android",
     icon: Smartphone,
-    color: "text-success",
+    tone: "border-success/25 bg-success/10 text-success",
+    ring: "ring-success/30 border-success/45",
     description: "SDK کامل برای Android با OkHttp، coroutine-ready و full type safety.",
     install: 'implementation("com.squareup.okhttp3:okhttp:4.12.0")',
     installLabel: "build.gradle — dependencies",
@@ -106,13 +113,15 @@ val result = atrina.billing.verifyPurchase(
 )`,
     fileName: "atrina-sdk.kt",
     filePath: "/download/atrina-sdk.kt",
-    fileSize: "~9 KB (1 فایل)",
+    fileSize: "~9 KB · 1 فایل",
   },
   {
     id: "ios",
     name: "iOS (Swift)",
+    shortName: "iOS",
     icon: Apple,
-    color: "text-info",
+    tone: "border-info/25 bg-info/10 text-info",
+    ring: "ring-info/30 border-info/45",
     description: "SDK کامل برای iOS 15+ با async/await، URLSession و zero dependencies.",
     install: "// به Package.swift اضافه کنید یا مستقیم کپی کنید",
     installLabel: "نصب",
@@ -136,13 +145,15 @@ let list = try await posts.list()
 let post = try await posts.create(["title": "Hello", "body": "World"])`,
     fileName: "AtrinaSDK.swift",
     filePath: "/download/AtrinaSDK.swift",
-    fileSize: "~11 KB (1 فایل)",
+    fileSize: "~11 KB · 1 فایل",
   },
   {
     id: "flutter",
     name: "Flutter (Dart)",
+    shortName: "Flutter",
     icon: Package,
-    color: "text-primary",
+    tone: "border-primary/25 bg-primary/10 text-primary",
+    ring: "ring-primary/30 border-primary/45",
     description: "SDK کامل برای Flutter با http package، Future-based و cross-platform.",
     install: "flutter pub add http",
     installLabel: "نصب با pub",
@@ -166,166 +177,179 @@ final list = await posts.list();
 final post = await posts.create({'title': 'Hello', 'body': 'World'});`,
     fileName: "atrina_sdk.dart",
     filePath: "/download/atrina_sdk.dart",
-    fileSize: "~9 KB (1 فایل)",
+    fileSize: "~9 KB · 1 فایل",
   },
+];
+
+const FEATURES = [
+  { module: "Auth (signup / login / logout / me)", js: true, android: true, ios: true, flutter: true },
+  { module: "Data (CRUD + pagination)", js: true, android: true, ios: true, flutter: true },
+  { module: "Billing (products / verify / subscriptions)", js: true, android: true, ios: true, flutter: true },
+  { module: "Storage (upload / download)", js: true, android: true, ios: true, flutter: true },
+  { module: "Type-safe generics", js: true, android: true, ios: false, flutter: false },
+  { module: "Auto-retry on 5xx", js: true, android: true, ios: true, flutter: true },
+  { module: "Timeout configuration", js: true, android: true, ios: true, flutter: true },
 ];
 
 export function SdkCenterView() {
   const [activeSdk, setActiveSdk] = useState("js");
-  const [copied, setCopied] = useState<string | null>(null);
+  const sdk = SDKS.find((item) => item.id === activeSdk) ?? SDKS[0];
 
-  function copy(text: string, id: string) {
-    navigator.clipboard.writeText(text);
-    setCopied(id);
-    setTimeout(() => setCopied(null), 2000);
+  function download(path: string, name: string) {
+    const anchor = document.createElement("a");
+    anchor.href = path;
+    anchor.download = name;
+    anchor.click();
+    toast.success("دانلود آغاز شد");
   }
 
-  const sdk = SDKS.find((s) => s.id === activeSdk)!;
-
   return (
-    <div className="p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
-      <SectionHeader
+    <div className="mx-auto w-full max-w-[1200px] space-y-5 p-4 sm:p-6 lg:p-8">
+      <PageHeader
+        eyebrow="Develop"
         title="مرکز SDK"
-        description="SDK رسمی برای هر پلتفرم — نصب، استفاده و دانلود"
+        description="با SDK رسمی آترینا، در چند دقیقه احراز هویت، داده، پرداخت و ذخیره‌سازی را به اپ خود اضافه کنید."
+        icon={Package}
+        actions={
+          <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 px-3 text-[11px] font-medium text-primary">
+            <Sparkles className="size-3.5" />
+            ۴ SDK رسمی
+          </span>
+        }
       />
 
-      {/* SDK cards grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {SDKS.map((s) => (
-          <Card
-            key={s.id}
-            className={`bg-card/40 border-border/60 cursor-pointer transition-all hover:border-primary/40 ${
-              activeSdk === s.id ? "border-primary ring-1 ring-primary/30" : ""
-            }`}
-            onClick={() => setActiveSdk(s.id)}
-          >
-            <CardContent className="p-5">
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <div className={`size-10 rounded-lg bg-muted/30 flex items-center justify-center ${s.color}`}>
-                    <s.icon className="size-5" />
-                  </div>
-                  <div>
-                    <div className="font-semibold">{s.name}</div>
-                    <div className="text-xs text-muted-foreground">{s.fileName}</div>
-                  </div>
-                </div>
-                <a href={s.filePath} download>
-                  <Button size="sm" variant="outline" className="gap-1.5 text-xs">
-                    <Download className="size-3.5" /> دانلود
-                  </Button>
-                </a>
+      {/* SDK selector */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {SDKS.map((item) => {
+          const active = item.id === activeSdk;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveSdk(item.id)}
+              className={cn(
+                "surface-card group relative overflow-hidden rounded-2xl p-4 text-right transition-all",
+                active
+                  ? cn("ring-1", item.ring)
+                  : "hover:border-primary/25 hover:-translate-y-0.5"
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className={cn("flex size-10 items-center justify-center rounded-xl border", item.tone)}>
+                  <item.icon className="size-5" />
+                </span>
+                {active ? (
+                  <span className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                    <Check className="size-3" />
+                  </span>
+                ) : (
+                  <span className="text-[9px] font-medium text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+                    انتخاب
+                  </span>
+                )}
               </div>
-              <p className="text-sm text-muted-foreground leading-relaxed">{s.description}</p>
-              <div className="text-xs text-muted-foreground mt-3">{s.fileSize}</div>
-            </CardContent>
-          </Card>
-        ))}
+              <div className="mt-3">
+                <div className="text-[13px] font-semibold">{item.name}</div>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                  <span className="font-mono" dir="ltr">{item.fileName}</span>
+                  <span className="size-0.5 rounded-full bg-muted-foreground/60" />
+                  {item.fileSize}
+                </div>
+              </div>
+              <p className="mt-2 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                {item.description}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Selected SDK details */}
-      <Card className="bg-card/40 border-border/60">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <sdk.icon className={`size-4 ${sdk.color}`} />
-            {sdk.name}
-          </CardTitle>
-          <CardDescription>{sdk.description}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Installation */}
+      {/* Selected SDK */}
+      <div className="surface-card overflow-hidden rounded-2xl">
+        <div className="flex flex-col gap-3 border-b border-border/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <span className={cn("flex size-10 items-center justify-center rounded-xl border", sdk.tone)}>
+              <sdk.icon className="size-5" />
+            </span>
+            <div>
+              <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+                {sdk.name}
+                <span className="rounded-full border border-success/25 bg-success/10 px-1.5 py-0.5 text-[9px] font-medium text-success">
+                  پایدار
+                </span>
+              </h2>
+              <p className="mt-0.5 text-[11.5px] text-muted-foreground">{sdk.description}</p>
+            </div>
+          </div>
+          <Button className="gap-2" onClick={() => download(sdk.filePath, sdk.fileName)}>
+            <Download className="size-4" />
+            دانلود {sdk.fileName}
+          </Button>
+        </div>
+
+        <div className="grid gap-5 p-5 xl:grid-cols-2">
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                <Terminal className="size-3" />
+            <div className="mb-2 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                <Terminal className="size-3.5" />
                 {sdk.installLabel}
-              </Label>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-xs h-6 gap-1"
-                onClick={() => copy(sdk.install, `install-${sdk.id}`)}
-              >
-                {copied === `install-${sdk.id}` ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
-                {copied === `install-${sdk.id}` ? "کپی شد" : "کپی"}
-              </Button>
+              </span>
             </div>
-            <pre className="text-xs bg-card/60 border border-border/40 rounded-lg p-3 overflow-x-auto font-mono" dir="ltr">
-              {sdk.install}
-            </pre>
+            <CodeBlock
+              code={sdk.install}
+              label={sdk.installLabel}
+              maxHeight="8rem"
+            />
           </div>
-
-          {/* Quick start */}
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                <Code2 className="size-3" />
+            <div className="mb-2 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                <Code2 className="size-3.5" />
                 Quick Start
-              </Label>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-xs h-6 gap-1"
-                onClick={() => copy(sdk.quickStart, `qs-${sdk.id}`)}
-              >
-                {copied === `qs-${sdk.id}` ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
-                {copied === `qs-${sdk.id}` ? "کپی شد" : "کپی"}
-              </Button>
+              </span>
+              <span className="text-[10px] text-muted-foreground">۴ گام تا اولین درخواست</span>
             </div>
-            <pre className="text-xs bg-card/60 border border-border/40 rounded-lg p-3 overflow-x-auto font-mono leading-relaxed" dir="ltr">
-              {sdk.quickStart}
-            </pre>
+            <CodeBlock
+              code={sdk.quickStart}
+              label={`${sdk.shortName} quick start`}
+              maxHeight="22rem"
+            />
           </div>
-
-          {/* Download button */}
-          <div className="flex items-center gap-2 pt-2 border-t border-border/60">
-            <a href={sdk.filePath} download>
-              <Button className="gap-2">
-                <Download className="size-4" />
-                دانلود {sdk.fileName}
-              </Button>
-            </a>
-            <span className="text-xs text-muted-foreground">{sdk.fileSize}</span>
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       {/* Feature matrix */}
-      <Card className="bg-card/40 border-border/60">
-        <CardHeader>
-          <CardTitle className="text-base">پشتیبانی ماژول‌ها</CardTitle>
-          <CardDescription>تمام SDKها از همه‌ی ماژول‌های پلتفرم پشتیبانی می‌کنند</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <table className="w-full text-sm">
+      <div className="surface-card overflow-hidden rounded-2xl">
+        <div className="border-b border-border/60 px-5 py-4">
+          <h3 className="text-[15px] font-semibold tracking-tight">پشتیبانی ماژول‌ها</h3>
+          <p className="mt-0.5 text-[12px] text-muted-foreground">
+            تمام SDKها از ماژول‌های اصلی پلتفرم پشتیبانی می‌کنند.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[620px] text-sm">
             <thead>
-              <tr className="border-b border-border/60 text-xs text-muted-foreground">
-                <th className="text-right py-2 font-medium">ماژول</th>
-                {SDKS.map((s) => (
-                  <th key={s.id} className="text-center py-2 font-medium">{s.name.split(" ")[0]}</th>
+              <tr className="border-b border-border/60 text-[10.5px] text-muted-foreground">
+                <th className="px-5 py-3 text-right font-medium">ماژول</th>
+                {SDKS.map((item) => (
+                  <th key={item.id} className="px-4 py-3 text-center font-medium">
+                    {item.shortName}
+                  </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {[
-                { module: "Auth (signup/login/logout/me)", supported: true },
-                { module: "Data (CRUD + pagination)", supported: true },
-                { module: "Billing (products/verify/subscriptions)", supported: true },
-                { module: "Storage (upload/download)", supported: true },
-                { module: "Type-safe generics (JS/TS only)", supported: "partial" },
-                { module: "Auto-retry on 5xx", supported: true },
-                { module: "Timeout configuration", supported: true },
-              ].map((row) => (
-                <tr key={row.module} className="border-b border-border/30">
-                  <td className="py-2 text-xs">{row.module}</td>
-                  {SDKS.map((s) => (
-                    <td key={s.id} className="text-center py-2">
-                      {row.supported === true ? (
-                        <Check className="size-4 text-success mx-auto" />
-                      ) : row.supported === "partial" && s.id === "js" ? (
-                        <Check className="size-4 text-success mx-auto" />
+            <tbody className="divide-y divide-border/50">
+              {FEATURES.map((row) => (
+                <tr key={row.module} className="transition-colors hover:bg-accent/30">
+                  <td className="px-5 py-3 text-[12px]">{row.module}</td>
+                  {(["js", "android", "ios", "flutter"] as const).map((key) => (
+                    <td key={key} className="px-4 py-3 text-center">
+                      {row[key] ? (
+                        <span className="mx-auto flex size-5 items-center justify-center rounded-full bg-success/12 text-success">
+                          <Check className="size-3" />
+                        </span>
                       ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
+                        <span className="text-[11px] text-muted-foreground/60">—</span>
                       )}
                     </td>
                   ))}
@@ -333,12 +357,8 @@ export function SdkCenterView() {
               ))}
             </tbody>
           </table>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
-}
-
-function Label({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <label className={className}>{children}</label>;
 }

@@ -95,11 +95,6 @@ const VARIANTS: Record<
     className: "bg-warning/12 text-warning border-warning/25",
     dotClass: "bg-warning",
   },
-  admin: {
-    label: "مدیر",
-    className: "bg-destructive/12 text-destructive border-destructive/25",
-    dotClass: "bg-destructive",
-  },
   // Environment types
   development: {
     label: "توسعه",

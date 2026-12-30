@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/session";
 import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit";
+import { emitWebhookEvent } from "@/lib/webhooks/deliver";
 import { err, ok } from "@/lib/api/response";
 
 export async function POST(
@@ -41,6 +42,13 @@ export async function POST(
     projectId,
     request: req,
     metadata: null,
+  });
+
+  emitWebhookEvent({
+    projectId,
+    environmentId: sub.environmentId,
+    eventType: "subscription.cancel_requested",
+    payload: { subscriptionId: subId, projectUserId: sub.projectUserId },
   });
   return ok({ ok: true });
 }

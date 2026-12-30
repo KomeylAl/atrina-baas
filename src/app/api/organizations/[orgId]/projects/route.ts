@@ -7,6 +7,7 @@ import { recordAudit } from "@/lib/audit";
 import { err, ok } from "@/lib/api/response";
 import { slugify, uniqueSlug } from "@/lib/utils/slug";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 // List projects for an organization
 export async function GET(
@@ -21,7 +22,16 @@ export async function GET(
   const projects = await db.project.findMany({
     where: { organizationId: orgId, deletedAt: null },
     include: {
-      environments: { select: { id: true, name: true, slug: true, type: true, status: true } },
+      environments: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          type: true,
+          status: true,
+          _count: { select: { credentials: true } },
+        },
+      },
       _count: { select: { environments: true, auditLogs: true, usageEvents: true } },
     },
     orderBy: { createdAt: "desc" },
@@ -35,8 +45,11 @@ export async function GET(
       description: p.description,
       status: p.status,
       createdAt: p.createdAt,
-      environments: p.environments,
-      credentialsCount: 0, // credentials are scoped per env, not project — computed on detail view
+      environments: p.environments.map(({ _count, ...environment }) => environment),
+      credentialsCount: p.environments.reduce(
+        (sum, environment) => sum + environment._count.credentials,
+        0
+      ),
     })),
   });
 }
@@ -62,8 +75,7 @@ export async function POST(
   try {
     parsed = createSchema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
 
   const slugBase = slugify(parsed.slug ?? parsed.name);

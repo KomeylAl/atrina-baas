@@ -6,8 +6,9 @@ import { rejectRole } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit";
 import { validateSchema } from "@/lib/data/schema";
 import { err, ok } from "@/lib/api/response";
-import { parseRecordFilter, readRecordData, recordFilterWhere } from "@/lib/data/record-filter";
+import { findRecordPage, parseRecordFilter, parseRecordSort, readRecordData } from "@/lib/data/record-filter";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 export async function GET(
   req: NextRequest,
@@ -31,17 +32,23 @@ export async function GET(
   const pageSize = Math.min(100, Number(url.searchParams.get("pageSize") ?? "20"));
   const parsedFilter = parseRecordFilter(url.searchParams.get("filter"));
   if (!parsedFilter.ok) return err("VALIDATION_ERROR", parsedFilter.error, 422);
-  const where = { dataTableId: tableId, AND: recordFilterWhere(parsedFilter.filter) };
-
-  const [records, total] = await Promise.all([
-    db.dataRecord.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    }),
-    db.dataRecord.count({ where }),
-  ]);
+  const schema = JSON.parse(table.schemaDefinition) as { columns?: Array<{ name: string }> };
+  const parsedSort = parseRecordSort(url.searchParams.get("sort"), (schema.columns ?? []).map((column) => column.name));
+  if (!parsedSort.ok) return err("VALIDATION_ERROR", parsedSort.error, 422);
+  const pageResult = await findRecordPage({
+    dataTableId: tableId,
+    filter: parsedFilter.filter,
+    sorts: parsedSort.sorts,
+    page,
+    pageSize,
+  });
+  if (!pageResult.ok) return err("VALIDATION_ERROR", pageResult.error, 422);
+  const records = pageResult.ids.length === 0 ? [] : await db.dataRecord.findMany({
+    where: { id: { in: pageResult.ids } },
+  });
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const ordered = pageResult.ids.map((id) => byId.get(id)).filter((record) => record !== undefined);
+  const total = pageResult.total;
 
   return ok({
     table: {
@@ -53,7 +60,7 @@ export async function GET(
       environment: table.environment,
       policies: table.policies,
     },
-    records: records.map((r) => ({
+    records: ordered.map((r) => ({
       id: r.id,
       data: readRecordData(r.data),
       ownerUserId: r.ownerUserId,
@@ -66,10 +73,17 @@ export async function GET(
   });
 }
 
+const policySchema = z.object({
+  operation: z.enum(["select", "insert", "update", "delete"]),
+  subject: z.enum(["anonymous", "authenticated", "service", "owner"]),
+  enabled: z.boolean(),
+});
+
 const patchSchema = z.object({
   name: z.string().min(1).max(64).regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/, "نام جدول نامعتبر").optional(),
   displayName: z.string().max(80).nullable().optional(),
   schemaDefinition: z.unknown().optional(),
+  policies: z.array(policySchema).max(16).optional(),
 });
 
 export async function PATCH(
@@ -95,8 +109,7 @@ export async function PATCH(
   try {
     parsed = patchSchema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
 
   const data: { name?: string; displayName?: string | null; schemaDefinition?: string } = {};
@@ -116,8 +129,33 @@ export async function PATCH(
     if (!schemaResult.ok) return err("SCHEMA_INVALID", schemaResult.error, 422);
     data.schemaDefinition = JSON.stringify(schemaResult.schema);
   }
+  if (parsed.policies) {
+    const seen = new Set<string>();
+    for (const policy of parsed.policies) {
+      const key = `${policy.operation}:${policy.subject}`;
+      if (seen.has(key)) return err("VALIDATION_ERROR", "سیاست تکراری است.", 422);
+      seen.add(key);
+    }
+  }
 
-  const updated = await db.dataTable.update({ where: { id: table.id }, data });
+  const updated = await db.$transaction(async (tx) => {
+    const row = await tx.dataTable.update({ where: { id: table.id }, data });
+    if (parsed.policies) {
+      await tx.dataPolicy.deleteMany({ where: { dataTableId: table.id } });
+      if (parsed.policies.length > 0) {
+        await tx.dataPolicy.createMany({
+          data: parsed.policies.map((policy) => ({
+            dataTableId: table.id,
+            operation: policy.operation,
+            subject: policy.subject,
+            enabled: policy.enabled,
+            policyDefinition: "{}",
+          })),
+        });
+      }
+    }
+    return row;
+  });
   await recordAudit({
     actorId: user.id,
     action: "data_table.update",

@@ -33,7 +33,7 @@ export async function GET(_req: NextRequest) {
         billingPeriodCount: pl.billingPeriodCount,
         price: pl.price,
         currency: pl.currency,
-        features: pl.features ? JSON.parse(pl.features) : null,
+        features: pl.features,
         entitlements: pl.planEntitlements.map((pe) => ({
           code: pe.entitlement.code,
           name: pe.entitlement.name,

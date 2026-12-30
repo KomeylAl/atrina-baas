@@ -7,6 +7,7 @@ import { err, ok } from "@/lib/api/response";
 import { invokeDataPlane } from "@/lib/api/invoke-v1";
 import type { DataPlaneContext } from "@/lib/auth/project/data-plane";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 /**
  * POST /api/projects/{projectId}/api-reference/try
@@ -36,8 +37,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pro
   try {
     parsed = schema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
 
   const env = await db.environment.findUnique({ where: { id: parsed.environmentId } });

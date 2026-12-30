@@ -264,7 +264,7 @@ export function DocsPage() {
                   </thead>
                   <tbody>
                     <Row role="لیست" text="GET /api/v1/data/{table}?page=1&pageSize=20" />
-                    <Row role="فیلتر" text='GET ...?filter={"status":"published"} برابری روی فیلد jsonb' />
+                    <Row role="فیلتر" text='GET ...?filter={"status":"published"} یا {"age":{"gte":18}} و sort=-createdAt' />
                     <Row role="ساخت" text="POST /api/v1/data/{table} با بدنه فیلدها" />
                     <Row role="یک رکورد" text="GET /api/v1/data/{table}/{recordId}" />
                     <Row role="ویرایش" text="PATCH همان مسیر؛ فقط فیلدهای ارسالی عوض می‌شوند" />
@@ -317,7 +317,7 @@ export function DocsPage() {
             <Section id="modules" title="بقیه ماژول‌ها">
               <div className="space-y-4">
                 <Module title="صورتحساب">
-                  محصول، طرح و entitlement را در تب صورتحساب تعریف کنید. اپ با کلید publishable لیست محصولات را از <Code>GET /api/v1/billing/products</Code> می‌گیرد. تأیید خرید <Code>POST /api/v1/billing/purchases/verify</Code> است و اشتراک‌ها از <Code>GET /api/v1/billing/subscriptions</Code> خوانده می‌شوند. تأیید شبیه‌سازی‌شده فروشگاه فقط در Development و Staging انجام می‌شود.
+                  محصول، طرح و entitlement را در تب صورتحساب تعریف کنید. اپ با کلید publishable لیست محصولات را از <Code>GET /api/v1/billing/products</Code> می‌گیرد. تأیید خرید <Code>POST /api/v1/billing/purchases/verify</Code> است و اشتراک‌ها از <Code>GET /api/v1/billing/subscriptions</Code> خوانده می‌شوند. اگر برای همان محیط کلید کافه‌بازار یا مایکت ذخیره شده باشد، سرور خرید واقعی را از خود فروشگاه استعلام می‌کند. توکن‌های <Code>demo_v_</Code> و <Code>demo_s_</Code> فقط در Development و Staging قبول می‌شوند.
                 </Module>
                 <Module title="ذخیره‌سازی">
                   فایل‌های هر محیط از تب ذخیره‌سازی پروژه آپلود و حذف می‌شوند. حجم در سهمیه storage_bytes حساب می‌شود.

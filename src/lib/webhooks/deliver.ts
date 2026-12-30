@@ -217,3 +217,64 @@ export async function replayDelivery(deliveryId: string): Promise<DeliveryResult
   }
   return attemptDelivery(delivery.id, delivery.endpointId, delivery.eventType, payload);
 }
+
+/**
+ * Fire-and-forget webhook emit. Call after a domain event is persisted; the
+ * delivery record itself is the durable outbox entry, so a crash only leaves a
+ * "pending" delivery that the retry worker picks up.
+ */
+export function emitWebhookEvent(input: {
+  projectId: string;
+  environmentId: string;
+  eventType: string;
+  payload: Record<string, unknown>;
+}): void {
+  void deliverWebhookEvent(input).catch((err) => {
+    logger.warn("webhook.emit_failed", {
+      module: "webhooks",
+      eventType: input.eventType,
+      errorMessage: (err as Error).message,
+    });
+  });
+}
+
+/**
+ * Outbox worker: re-attempt deliveries that were left "pending" (e.g. the
+ * process crashed before the async attempt started). Only touches records older
+ * than a short grace period to avoid racing the in-flight attempt.
+ */
+export async function processPendingWebhookDeliveries(
+  now: Date = new Date(),
+  graceMs = 60_000
+): Promise<number> {
+  const stale = await db.webhookDelivery.findMany({
+    where: {
+      status: "pending",
+      createdAt: { lt: new Date(now.getTime() - graceMs) },
+    },
+    orderBy: { createdAt: "asc" },
+    take: 100,
+  });
+
+  let requeued = 0;
+  for (const delivery of stale) {
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(delivery.payload);
+    } catch {
+      await db.webhookDelivery
+        .update({ where: { id: delivery.id }, data: { status: "failed", errorMessage: "Corrupt payload" } })
+        .catch(() => undefined);
+      continue;
+    }
+    void attemptDelivery(delivery.id, delivery.endpointId, delivery.eventType, payload).catch((err) => {
+      logger.warn("webhook.retry_failed", {
+        module: "webhooks",
+        deliveryId: delivery.id,
+        errorMessage: (err as Error).message,
+      });
+    });
+    requeued++;
+  }
+  return requeued;
+}

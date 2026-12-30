@@ -7,6 +7,7 @@ import { recordAudit } from "@/lib/audit";
 import { validateSchema } from "@/lib/data/schema";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
+import { firstZodIssue } from "@/lib/api/zod";
 
 export async function GET(
   req: NextRequest,
@@ -19,9 +20,10 @@ export async function GET(
 
   const url = new URL(req.url);
   const envId = url.searchParams.get("envId");
-  const where: Record<string, unknown> = {};
-  if (envId) where.environmentId = envId;
-  else where.environment = { projectId };
+  const where: Record<string, unknown> = {
+    environment: { projectId },
+    ...(envId ? { environmentId: envId } : {}),
+  };
 
   const tables = await db.dataTable.findMany({
     where,
@@ -68,8 +70,7 @@ export async function POST(
   try {
     parsed = createSchema.parse(await req.json());
   } catch (e) {
-    const zErr = e as { errors?: Array<{ path: string[]; message: string }> };
-    return err("VALIDATION_ERROR", zErr.errors?.[0]?.message ?? "ورودی نامعتبر", 422);
+    return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
   // Verify env belongs to project
   const env = await db.environment.findUnique({ where: { id: parsed.environmentId } });

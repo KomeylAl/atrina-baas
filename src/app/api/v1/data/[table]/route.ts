@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { resolveDataPlaneContext, resolveProjectUser } from "@/lib/auth/project/data-plane";
 import { validateRecord, policyAllows, type SchemaDefinition } from "@/lib/data/schema";
-import { parseRecordFilter, readRecordData, recordFilterWhere, toJsonValue } from "@/lib/data/record-filter";
+import { findRecordPage, parseRecordFilter, parseRecordSort, readRecordData, toJsonValue } from "@/lib/data/record-filter";
 import { enforceQuota } from "@/lib/quotas/middleware";
 import { checkRateLimitOrError } from "@/lib/security/rate-limit";
 import { err, ok } from "@/lib/api/response";
@@ -17,7 +17,7 @@ export async function GET(
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
 
   // Rate limit: 100 req/min per (apiKey, endpoint)
-  const rl = checkRateLimitOrError(ctx.credential.id, "data.read", 100, 60_000);
+  const rl = await checkRateLimitOrError(ctx.credential.id, "data.read", 100, 60_000);
   if (rl) return rl;
 
   // Quota enforcement: api_requests
@@ -49,28 +49,30 @@ export async function GET(
   const pageSize = Math.min(100, Number(url.searchParams.get("pageSize") ?? "20"));
   const parsedFilter = parseRecordFilter(url.searchParams.get("filter"));
   if (!parsedFilter.ok) return err("VALIDATION_ERROR", parsedFilter.error, 422);
-  // Owner-scoped: if only "owner" subject policies, filter by ownerUserId
+  const schema = JSON.parse(table.schemaDefinition) as SchemaDefinition;
+  const parsedSort = parseRecordSort(url.searchParams.get("sort"), schema.columns.map((column) => column.name));
+  if (!parsedSort.ok) return err("VALIDATION_ERROR", parsedSort.error, 422);
   const onlyOwner = table.policies.some((p) => p.operation === "select" && p.subject === "owner" && p.enabled) &&
     !table.policies.some((p) => p.operation === "select" && (p.subject === "anonymous" || p.subject === "authenticated" || p.subject === "service") && p.enabled);
-  const where = {
-    environmentId: ctx.environment.id,
+  const pageResult = await findRecordPage({
     dataTableId: table.id,
-    AND: recordFilterWhere(parsedFilter.filter),
-    ...(onlyOwner && user ? { ownerUserId: user.id } : {}),
-  };
-
-  const [records, total] = await Promise.all([
-    db.dataRecord.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    }),
-    db.dataRecord.count({ where }),
-  ]);
+    environmentId: ctx.environment.id,
+    ownerUserId: onlyOwner && user ? user.id : undefined,
+    filter: parsedFilter.filter,
+    sorts: parsedSort.sorts,
+    page,
+    pageSize,
+  });
+  if (!pageResult.ok) return err("VALIDATION_ERROR", pageResult.error, 422);
+  const records = pageResult.ids.length === 0 ? [] : await db.dataRecord.findMany({
+    where: { id: { in: pageResult.ids } },
+  });
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const ordered = pageResult.ids.map((id) => byId.get(id)).filter((record) => record !== undefined);
+  const total = pageResult.total;
 
   return ok({
-    records: records.map((r) => ({
+    records: ordered.map((r) => ({
       id: r.id,
       data: readRecordData(r.data),
       ownerUserId: r.ownerUserId,
@@ -92,7 +94,7 @@ export async function POST(
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
 
   // Rate limit: 30 req/min per (apiKey, endpoint) for writes
-  const rl = checkRateLimitOrError(ctx.credential.id, "data.write", 30, 60_000);
+  const rl = await checkRateLimitOrError(ctx.credential.id, "data.write", 30, 60_000);
   if (rl) return rl;
 
   // Quota enforcement: api_requests

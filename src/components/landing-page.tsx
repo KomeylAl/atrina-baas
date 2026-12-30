@@ -47,7 +47,7 @@ export function LandingPage({
             <a href="#roadmap" className="hover:text-foreground transition-colors">نقشه راه</a>
           </nav>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="md:hidden" asChild>
+            <Button variant="outline" size="sm" className="hidden sm:inline-flex md:hidden" asChild>
               <Link href="/docs">مستندات</Link>
             </Button>
             <ThemeToggle />
@@ -60,7 +60,7 @@ export function LandingPage({
               </Button>
             ) : (
               <>
-                <Button variant="ghost" size="sm" onClick={onLogin}>
+                <Button variant="ghost" size="sm" onClick={onLogin} className="hidden sm:inline-flex">
                   ورود
                 </Button>
                 <Button size="sm" onClick={onGetStarted} className="gap-1.5">
@@ -93,11 +93,13 @@ export function LandingPage({
             transition={{ duration: 0.7 }}
             className="max-w-3xl"
           >
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/60 backdrop-blur-sm text-xs text-muted-foreground mb-6">
-              <Sparkles className="size-3.5 text-primary" />
-              نسخه ۰.۱ — فاز ۰+۱
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/8 px-3 py-1 text-xs text-primary backdrop-blur-sm">
+              <Sparkles className="size-3.5" />
+              نسخه ۰.۲ — آماده تولید
+              <span className="h-3 w-px bg-primary/25" />
+              <span className="text-primary/75">RTL-first</span>
             </div>
-            <h1 className="text-5xl lg:text-6xl font-bold tracking-tight leading-[1.15]">
+            <h1 className="text-balance text-4xl font-bold leading-[1.18] tracking-tight sm:text-5xl lg:text-6xl">
               بک‌اند به‌عنوان سرویس
               <br />
               برای اپلیکیشن‌های <span className="brand-text-gradient">آترینا</span>
@@ -127,7 +129,7 @@ export function LandingPage({
                 </>
               )}
             </div>
-            <div className="mt-10 flex items-center gap-6 text-sm text-muted-foreground">
+            <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-muted-foreground">
               <div className="flex items-center gap-1.5">
                 <ShieldCheck className="size-4 text-success" />
                 انزوای کامل tenant‌ها
@@ -140,6 +142,19 @@ export function LandingPage({
                 <Activity className="size-4 text-info" />
                 ممیزی کامل عملیات
               </div>
+            </div>
+
+            <div className="mt-8 grid max-w-lg grid-cols-3 gap-3 border-t border-border/60 pt-6">
+              {[
+                { value: "۶", label: "ماژول آماده" },
+                { value: "۴", label: "SDK رسمی" },
+                { value: "۱۰۰٪", label: "پوشش RTL" },
+              ].map((item) => (
+                <div key={item.label}>
+                  <div className="numeric text-2xl font-bold tracking-tight">{item.value}</div>
+                  <div className="mt-0.5 text-[10.5px] text-muted-foreground">{item.label}</div>
+                </div>
+              ))}
             </div>
           </motion.div>
 
@@ -246,12 +261,13 @@ export function LandingPage({
             ].map((f) => (
               <div
                 key={f.title}
-                className="glass-panel rounded-xl p-5 border border-border/50 hover:border-primary/40 transition-colors"
+                className="surface-card surface-interactive group rounded-2xl p-5"
               >
-                <div className="size-10 rounded-lg brand-gradient/15 bg-primary/10 flex items-center justify-center mb-4">
-                  <f.icon className="size-5 text-primary" />
+                <div className="relative mb-4 flex size-10 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+                  <div className="absolute inset-0 rounded-xl bg-primary/10 blur-lg transition-opacity group-hover:opacity-100" aria-hidden />
+                  <f.icon className="relative size-5" />
                 </div>
-                <h3 className="font-semibold mb-1.5">{f.title}</h3>
+                <h3 className="font-semibold mb-1.5 group-hover:text-primary transition-colors">{f.title}</h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">{f.desc}</p>
               </div>
             ))}
@@ -379,35 +395,58 @@ export function LandingPage({
       </section>
 
       {/* CTA */}
-      <section id="roadmap" className="border-t border-border py-20 bg-card/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <div className="max-w-2xl mx-auto">
-            <AtrinaLogo size={56} className="mx-auto mb-6" />
-            <h2 className="text-3xl font-bold mb-3">{signedIn ? "برگردید به کار" : "آماده شروع هستید؟"}</h2>
-            <p className="text-muted-foreground mb-8">
-              {signedIn
-                ? "حساب شما باز است. از داشبورد پروژه‌ها، جدول‌ها و کلیدها را ادامه دهید."
-                : "همین حالا حساب بسازید و اولین پروژه خود را در کمتر از یک دقیقه راه‌اندازی کنید."}
-            </p>
-            <div className="flex justify-center gap-3">
-              {signedIn ? (
-                <Button size="lg" asChild className="h-12 px-6 gap-2">
-                  <Link href="/dashboard">
-                    داشبورد
-                    <ArrowLeft className="size-4" />
-                  </Link>
-                </Button>
-              ) : (
-                <>
-                  <Button size="lg" onClick={onGetStarted} className="h-12 px-6 gap-2">
-                    شروع کنید — رایگان
-                    <ArrowLeft className="size-4" />
+      <section id="roadmap" className="border-t border-border py-16 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="surface-card noise-overlay relative overflow-hidden rounded-3xl px-6 py-12 text-center sm:px-10">
+            <div className="pointer-events-none absolute inset-0 grid-bg grid-mask opacity-60" aria-hidden />
+            <div
+              className="pointer-events-none absolute -top-24 right-1/3 size-72 rounded-full blur-3xl"
+              style={{
+                background:
+                  "radial-gradient(circle, oklch(0.64 0.24 296 / 0.35) 0%, transparent 70%)",
+              }}
+              aria-hidden
+            />
+            <div className="relative mx-auto max-w-2xl">
+              <AtrinaLogo size={52} className="mx-auto mb-6" />
+              <h2 className="text-balance text-2xl font-bold tracking-tight sm:text-3xl">
+                {signedIn ? "برگردید به کار" : "آماده شروع هستید؟"}
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                {signedIn
+                  ? "حساب شما باز است. از داشبورد پروژه‌ها، جدول‌ها و کلیدها را ادامه دهید."
+                  : "همین حالا حساب بسازید و اولین پروژه خود را در کمتر از یک دقیقه راه‌اندازی کنید."}
+              </p>
+              <div className="mt-7 flex flex-wrap justify-center gap-3">
+                {signedIn ? (
+                  <Button size="lg" asChild className="h-12 px-6 gap-2">
+                    <Link href="/dashboard">
+                      داشبورد
+                      <ArrowLeft className="size-4" />
+                    </Link>
                   </Button>
-                  <Button variant="outline" size="lg" onClick={onLogin} className="h-12 px-6">
-                    ورود
-                  </Button>
-                </>
-              )}
+                ) : (
+                  <>
+                    <Button size="lg" onClick={onGetStarted} className="h-12 px-6 gap-2">
+                      شروع کنید — رایگان
+                      <ArrowLeft className="size-4" />
+                    </Button>
+                    <Button variant="outline" size="lg" onClick={onLogin} className="h-12 px-6">
+                      ورود
+                    </Button>
+                  </>
+                )}
+              </div>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[10.5px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="size-3 text-success" />
+                  بدون نیاز به کارت اعتباری
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <KeyRound className="size-3 text-primary" />
+                  کلیدهای امن و چرخش‌پذیر
+                </span>
+              </div>
             </div>
           </div>
         </div>
