@@ -47,6 +47,7 @@ export async function GET(
         code: pl.code,
         name: pl.name,
         billingType: pl.billingType,
+        consumable: pl.consumable,
         billingPeriodUnit: pl.billingPeriodUnit,
         billingPeriodCount: pl.billingPeriodCount,
         price: pl.price,

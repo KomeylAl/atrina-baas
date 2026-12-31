@@ -5,6 +5,7 @@ import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit";
 import { validateRecord, type SchemaDefinition } from "@/lib/data/schema";
+import { validateRecordReferences, deleteRecordWithReferences } from "@/lib/data/references";
 import { readRecordData, toJsonValue } from "@/lib/data/record-filter";
 import { err, ok } from "@/lib/api/response";
 
@@ -47,6 +48,12 @@ export async function PATCH(
     ...(current && typeof current === "object" && !Array.isArray(current) ? current as Record<string, unknown> : {}),
     ...result.data,
   };
+  const references = await validateRecordReferences({
+    environmentId: table.environmentId,
+    schema,
+    data: merged,
+  });
+  if (!references.ok) return err("VALIDATION_ERROR", references.error, 422);
 
   const updated = await db.dataRecord.update({
     where: { id: record.id },
@@ -89,7 +96,12 @@ export async function DELETE(
   const record = await db.dataRecord.findUnique({ where: { id: recordId } });
   if (!record || record.dataTableId !== table.id) return err("NOT_FOUND", "رکورد یافت نشد.", 404);
 
-  await db.dataRecord.delete({ where: { id: record.id } });
+  const deleted = await deleteRecordWithReferences({
+    environmentId: table.environmentId,
+    tableId: table.id,
+    recordId: record.id,
+  });
+  if (!deleted.ok) return err("REFERENCE_CONFLICT", deleted.error, 409);
   await recordAudit({
     actorId: user.id,
     action: "data_record.delete",

@@ -5,7 +5,7 @@ import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit";
 import { checkQuota } from "@/lib/quotas";
-import { buildStorageKey, saveStorageFile } from "@/lib/storage/local";
+import { buildStorageKey, saveStorageFile, isAllowedUploadContentType } from "@/lib/storage";
 import { err, ok } from "@/lib/api/response";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -78,6 +78,10 @@ export async function POST(
   if (file.size > MAX_UPLOAD_BYTES) {
     return err("FILE_TOO_LARGE", "حداکثر حجم مجاز برای هر فایل ۲۵ مگابایت است.", 413);
   }
+  const contentType = file.type || "application/octet-stream";
+  if (!isAllowedUploadContentType(contentType)) {
+    return err("UNSUPPORTED_FILE_TYPE", "این نوع فایل مجاز نیست.", 415);
+  }
 
   const environment = await db.environment.findUnique({ where: { id: environmentId } });
   if (!environment || environment.projectId !== projectId) {
@@ -97,7 +101,7 @@ export async function POST(
   const key = buildStorageKey(environmentId, file.name);
   const bytes = new Uint8Array(await file.arrayBuffer());
   try {
-    await saveStorageFile(key, bytes);
+    await saveStorageFile(key, bytes, contentType);
   } catch {
     return err("STORAGE_WRITE_FAILED", "ذخیره فایل روی سرور ناموفق بود.", 500);
   }
@@ -108,7 +112,7 @@ export async function POST(
       environmentId,
       key,
       fileName: file.name || "file",
-      contentType: file.type || "application/octet-stream",
+      contentType,
       size: file.size,
       status: "active",
     },

@@ -1,12 +1,14 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resolveDataPlaneContext } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { err, ok } from "@/lib/api/response";
 
 // GET /api/v1/billing/products — list products with their plans
 export async function GET(_req: NextRequest) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "read");
+  if (scopeDenied) return scopeDenied;
 
   const products = await db.product.findMany({
     where: { projectId: ctx.project.id, status: "active" },
@@ -29,6 +31,8 @@ export async function GET(_req: NextRequest) {
         id: pl.id,
         code: pl.code,
         name: pl.name,
+        billingType: pl.billingType,
+        consumable: pl.consumable,
         billingPeriodUnit: pl.billingPeriodUnit,
         billingPeriodCount: pl.billingPeriodCount,
         price: pl.price,

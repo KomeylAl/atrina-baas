@@ -2,7 +2,8 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { hashSecret, generateSessionToken } from "@/lib/security/crypto";
 import { getDataPlaneOverride } from "@/lib/auth/data-plane-override";
-import type { ApiCredential, Environment, Project, ProjectUser, ProjectSession } from "@prisma/client";
+import { err } from "@/lib/api/response";
+import type { ApiCredential, Environment, Organization, Project, ProjectUser, ProjectSession } from "@prisma/client";
 
 /**
  * Data-plane auth context: resolves the calling credential + environment + project
@@ -11,11 +12,58 @@ import type { ApiCredential, Environment, Project, ProjectUser, ProjectSession }
  * Returns null if no valid credential is found. NEVER trusts a client-provided
  * project_id / environment_id.
  */
-export type DataPlaneContext = {
-  credential: ApiCredential & { environment: Environment & { project: Project } };
-  environment: Environment & { project: Project };
-  project: Project;
+export type DataPlaneProject = Project & {
+  organization: Pick<Organization, "id" | "status" | "deletedAt">;
 };
+
+export type DataPlaneContext = {
+  credential: ApiCredential & { environment: Environment & { project: DataPlaneProject } };
+  environment: Environment & { project: DataPlaneProject };
+  project: DataPlaneProject;
+};
+
+export type CredentialScope = "read" | "write" | "auth";
+
+export function isCredentialExpired(
+  credential: Pick<ApiCredential, "expiresAt">,
+  now: Date = new Date()
+): boolean {
+  return credential.expiresAt !== null && credential.expiresAt.getTime() <= now.getTime();
+}
+
+/**
+ * Scope policy:
+ * - No scopes configured (null/empty/[]) means unrestricted for backwards
+ *   compatibility with keys created before scope enforcement existed.
+ * - Otherwise the credential must explicitly contain the required scope
+ *   (or the wildcard "*").
+ */
+export function credentialAllowsScope(
+  credential: Pick<ApiCredential, "scopes">,
+  scope: CredentialScope
+): boolean {
+  let scopes: string[] = [];
+  if (credential.scopes) {
+    try {
+      const parsed = JSON.parse(credential.scopes) as unknown;
+      if (Array.isArray(parsed)) {
+        scopes = parsed.filter((item): item is string => typeof item === "string");
+      }
+    } catch {
+      scopes = credential.scopes.split(",").map((item) => item.trim()).filter(Boolean);
+    }
+  }
+  if (scopes.length === 0) return true;
+  return scopes.includes("*") || scopes.includes(scope);
+}
+
+export function rejectCredentialScope(
+  credential: Pick<ApiCredential, "scopes">,
+  scope: CredentialScope
+): Response | null {
+  if (credentialAllowsScope(credential, scope)) return null;
+  return err("FORBIDDEN", `این کلید API مجوز «${scope}» ندارد.`, 403);
+}
 
 export async function resolveDataPlaneContext(): Promise<{
   ctx: DataPlaneContext | null;
@@ -53,14 +101,25 @@ export async function resolveDataPlaneContext(): Promise<{
   const secretHash = hashSecret(rawKey);
   const cred = await db.apiCredential.findUnique({
     where: { secretHash },
-    include: { environment: { include: { project: true } } },
+    include: {
+      environment: {
+        include: { project: { include: { organization: true } } },
+      },
+    },
   });
   if (!cred || cred.status !== "active") return { ctx: null, error: "invalid_key" };
   if (cred.kind !== kind) return { ctx: null, error: "invalid_key_kind" };
+  if (isCredentialExpired(cred)) return { ctx: null, error: "key_expired" };
   if (cred.environment.slug !== envSlug || cred.environment.status !== "active") {
     return { ctx: null, error: "env_not_found" };
   }
-  if (cred.environment.project.deletedAt) return { ctx: null, error: "env_not_found" };
+  const project = cred.environment.project;
+  if (project.deletedAt || project.status !== "active") {
+    return { ctx: null, error: "project_inactive" };
+  }
+  if (project.organization.deletedAt || project.organization.status !== "active") {
+    return { ctx: null, error: "organization_inactive" };
+  }
 
   void db.apiCredential
     .update({ where: { id: cred.id }, data: { lastUsedAt: new Date() } })

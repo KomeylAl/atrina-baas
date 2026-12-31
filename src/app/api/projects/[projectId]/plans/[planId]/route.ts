@@ -21,6 +21,7 @@ async function resolvePlan(projectId: string, planId: string) {
 const updateSchema = z.object({
   name: z.string().min(2).max(120).optional(),
   billingType: z.enum(["subscription", "one_time"]).optional(),
+  consumable: z.boolean().optional(),
   billingPeriodUnit: z.enum(["day", "week", "month", "year"]).optional(),
   billingPeriodCount: z.number().int().min(1).max(100).optional(),
   price: z.number().int().min(0).optional(),
@@ -50,11 +51,22 @@ export async function PATCH(
     return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
 
+  const nextBillingType = parsed.billingType ?? plan.billingType;
+  const nextConsumable = parsed.consumable ?? plan.consumable;
+  if (nextConsumable && nextBillingType !== "one_time") {
+    return err("VALIDATION_ERROR", "طرح مصرفی فقط می‌تواند از نوع خرید یک‌بارمصرف باشد.", 422);
+  }
+
   const updated = await db.plan.update({
     where: { id: planId },
     data: {
       ...(parsed.name ? { name: parsed.name } : {}),
       ...(parsed.billingType ? { billingType: parsed.billingType } : {}),
+      ...(parsed.consumable !== undefined
+        ? { consumable: nextBillingType === "one_time" ? parsed.consumable : false }
+        : parsed.billingType === "subscription"
+          ? { consumable: false }
+          : {}),
       ...(parsed.billingPeriodUnit ? { billingPeriodUnit: parsed.billingPeriodUnit } : {}),
       ...(parsed.billingPeriodCount !== undefined
         ? { billingPeriodCount: parsed.billingPeriodCount }

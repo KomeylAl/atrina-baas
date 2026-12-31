@@ -5,7 +5,7 @@ import { randomUUID } from "crypto";
 const MAX_FILE_NAME = 180;
 
 export function storageRoot(): string {
-  const configured = process.env.STORAGE_DIR?.trim();
+  const configured = process.env.STORAGE_DIR?.trim() || process.env.STORAGE_LOCAL_ROOT?.trim();
   return path.resolve(
     /* turbopackIgnore: true */ configured || path.join(process.cwd(), ".storage")
   );
@@ -30,7 +30,11 @@ function resolveKeyPath(key: string): string {
   return target;
 }
 
-export async function saveStorageFile(key: string, data: Uint8Array): Promise<void> {
+export async function saveStorageFile(
+  key: string,
+  data: Uint8Array,
+  _contentType?: string
+): Promise<void> {
   const target = resolveKeyPath(key);
   await mkdir(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
   await writeFile(/* turbopackIgnore: true */ target, data);
@@ -50,5 +54,7 @@ export async function deleteStorageFile(key: string): Promise<void> {
 
 export function contentDisposition(fileName: string): string {
   const safe = sanitizeFileName(fileName).replace(/["\\]/g, "_");
-  return `inline; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+  // Always download as an attachment: uploaded files are served from the app
+  // origin and must never be rendered as active content (HTML/SVG XSS).
+  return `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }

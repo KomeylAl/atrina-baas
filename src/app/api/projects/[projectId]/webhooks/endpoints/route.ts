@@ -5,6 +5,7 @@ import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { hashSecret, generateSessionToken } from "@/lib/security/crypto";
 import { recordAudit } from "@/lib/audit";
+import { validateOutboundUrl } from "@/lib/security/ssrf";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
 import { firstZodIssue } from "@/lib/api/zod";
@@ -76,10 +77,9 @@ export async function POST(
     return err("NOT_FOUND", "محیط یافت نشد.", 404);
   }
 
-  // Basic SSRF protection: block obvious internal IPs
-  const u = new URL(parsed.url);
-  if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname.startsWith("192.168.") || u.hostname.startsWith("10.") || u.hostname.startsWith("169.254.")) {
-    return err("SSRF_BLOCKED", "آدرس داخلی مجاز نیست.", 400);
+  const validatedUrl = await validateOutboundUrl(parsed.url);
+  if (!validatedUrl.ok) {
+    return err("SSRF_BLOCKED", validatedUrl.error, 400);
   }
 
   const signingSecret = generateSessionToken(32);

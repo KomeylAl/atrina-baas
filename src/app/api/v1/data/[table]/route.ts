@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resolveDataPlaneContext, resolveProjectUser } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, resolveProjectUser, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { validateRecord, policyAllows, type SchemaDefinition } from "@/lib/data/schema";
+import { validateRecordReferences } from "@/lib/data/references";
 import { findRecordPage, parseRecordFilter, parseRecordSort, readRecordData, toJsonValue } from "@/lib/data/record-filter";
 import { enforceQuota } from "@/lib/quotas/middleware";
 import { checkRateLimitOrError } from "@/lib/security/rate-limit";
@@ -15,6 +16,8 @@ export async function GET(
 ) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "read");
+  if (scopeDenied) return scopeDenied;
 
   // Rate limit: 100 req/min per (apiKey, endpoint)
   const rl = await checkRateLimitOrError(ctx.credential.id, "data.read", 100, 60_000);
@@ -92,6 +95,8 @@ export async function POST(
 ) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "write");
+  if (scopeDenied) return scopeDenied;
 
   // Rate limit: 30 req/min per (apiKey, endpoint) for writes
   const rl = await checkRateLimitOrError(ctx.credential.id, "data.write", 30, 60_000);
@@ -129,6 +134,12 @@ export async function POST(
   const schema = JSON.parse(table.schemaDefinition) as SchemaDefinition;
   const result = validateRecord(schema, payload, "insert");
   if (!result.ok) return err("VALIDATION_ERROR", result.error, 422);
+  const references = await validateRecordReferences({
+    environmentId: ctx.environment.id,
+    schema,
+    data: result.data,
+  });
+  if (!references.ok) return err("VALIDATION_ERROR", references.error, 422);
 
   const record = await db.dataRecord.create({
     data: {

@@ -1,8 +1,11 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resolveDataPlaneContext, resolveProjectUser } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, resolveProjectUser, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { validateRecord, policyAllows, type SchemaDefinition } from "@/lib/data/schema";
+import { validateRecordReferences, deleteRecordWithReferences } from "@/lib/data/references";
 import { readRecordData, toJsonValue } from "@/lib/data/record-filter";
+import { enforceQuota } from "@/lib/quotas/middleware";
+import { checkRateLimitOrError } from "@/lib/security/rate-limit";
 import { err, ok } from "@/lib/api/response";
 
 export async function GET(
@@ -11,6 +14,12 @@ export async function GET(
 ) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "read");
+  if (scopeDenied) return scopeDenied;
+  const rl = await checkRateLimitOrError(ctx.credential.id, "data.read", 100, 60_000);
+  if (rl) return rl;
+  const quotaErr = await enforceQuota(ctx, "api_requests");
+  if (quotaErr) return quotaErr;
   const { table: tableName, recordId } = await params;
 
   const table = await db.dataTable.findUnique({
@@ -45,6 +54,12 @@ export async function PATCH(
 ) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "write");
+  if (scopeDenied) return scopeDenied;
+  const rl = await checkRateLimitOrError(ctx.credential.id, "data.write", 30, 60_000);
+  if (rl) return rl;
+  const quotaErr = await enforceQuota(ctx, "api_requests");
+  if (quotaErr) return quotaErr;
   const { table: tableName, recordId } = await params;
 
   const table = await db.dataTable.findUnique({
@@ -77,6 +92,12 @@ export async function PATCH(
   };
   const result = validateRecord(schema, merged, "update");
   if (!result.ok) return err("VALIDATION_ERROR", result.error, 422);
+  const references = await validateRecordReferences({
+    environmentId: ctx.environment.id,
+    schema,
+    data: result.data,
+  });
+  if (!references.ok) return err("VALIDATION_ERROR", references.error, 422);
 
   const updated = await db.dataRecord.update({
     where: { id: recordId },
@@ -98,6 +119,12 @@ export async function DELETE(
 ) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "write");
+  if (scopeDenied) return scopeDenied;
+  const rl = await checkRateLimitOrError(ctx.credential.id, "data.write", 30, 60_000);
+  if (rl) return rl;
+  const quotaErr = await enforceQuota(ctx, "api_requests");
+  if (quotaErr) return quotaErr;
   const { table: tableName, recordId } = await params;
 
   const table = await db.dataTable.findUnique({
@@ -115,6 +142,11 @@ export async function DELETE(
   if (!policyAllows(table.policies, "delete", { hasUser: !!user, isService, isOwner })) {
     return err("FORBIDDEN", "اجازه حذف ندارید.", 403);
   }
-  await db.dataRecord.delete({ where: { id: recordId } });
-  return ok({ ok: true });
+  const deleted = await deleteRecordWithReferences({
+    environmentId: ctx.environment.id,
+    tableId: table.id,
+    recordId,
+  });
+  if (!deleted.ok) return err("REFERENCE_CONFLICT", deleted.error, 409);
+  return ok({ ok: true, deletedIds: deleted.deletedIds });
 }

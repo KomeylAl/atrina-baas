@@ -31,8 +31,27 @@ model PlatformUser {
   createdCredentials  ApiCredential[]      @relation("CredentialCreator")
   createdProjects     Project[]            @relation("ProjectCreator")
   sessions            UserSession[]
+  passwordResets      PlatformPasswordReset[]
 
   @@map("platform_users")
+}
+
+/**
+ * Single-use, short-lived dashboard password reset tokens.
+ * Only the SHA-256 hash is stored; the raw token is delivered by email.
+ */
+model PlatformPasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user PlatformUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@map("platform_password_resets")
 }
 
 model UserSession {

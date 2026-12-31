@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resolveDataPlaneContext, resolveProjectUser } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, resolveProjectUser, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { environmentAllowsStoreSimulation } from "@/lib/billing/sandbox";
 import {
   applyVerifiedPurchase,
@@ -50,6 +50,8 @@ function firstIssue(error: unknown): string {
 export async function POST(req: NextRequest) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "write");
+  if (scopeDenied) return scopeDenied;
 
   const { user } = await resolveProjectUser(ctx);
   if (!user) return err("UNAUTHORIZED", "نشست کاربر نامعتبر.", 401);

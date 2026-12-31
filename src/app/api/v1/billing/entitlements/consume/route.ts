@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { resolveDataPlaneContext, resolveProjectUser } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, resolveProjectUser, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { consumeEntitlement } from "@/lib/billing";
 import { checkRateLimitOrError } from "@/lib/security/rate-limit";
 import { err, ok } from "@/lib/api/response";
@@ -17,6 +17,8 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر است.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "write");
+  if (scopeDenied) return scopeDenied;
   const { user } = await resolveProjectUser(ctx);
   if (!user) return err("UNAUTHORIZED", "نشست نامعتبر.", 401);
 

@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resolveDataPlaneContext } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { createPasswordResetToken, PASSWORD_RESET_TTL_MS } from "@/lib/auth/password-reset";
 import { recordAudit } from "@/lib/audit";
 import { checkRateLimitOrError } from "@/lib/security/rate-limit";
 import { isNonProductionEnvironment } from "@/lib/security/env-guard";
-import { getProvider, type NotificationChannel } from "@/lib/notifications/providers";
+import { sendEmailViaResend } from "@/lib/notifications/resend";
 import { err, ok } from "@/lib/api/response";
 import { logger } from "@/lib/observability/logger";
 import { z } from "zod";
@@ -17,6 +17,8 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر است.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "auth");
+  if (scopeDenied) return scopeDenied;
 
   // Prevent reset-email bombing and account probing.
   const rl = await checkRateLimitOrError(ctx.credential.id, "auth.password_forgot", 5, 60_000);
@@ -104,9 +106,8 @@ async function deliverResetToken(input: {
   phone: string | null;
   token: string;
 }): Promise<void> {
-  const channel: NotificationChannel | null = input.email ? "email" : input.phone ? "sms" : null;
-  if (!channel) {
-    logger.warn("password reset token created without a delivery channel", {
+  if (!input.email) {
+    logger.warn("password reset token created without an email address", {
       module: "auth",
       projectId: input.projectId,
       environmentId: input.environmentId,
@@ -115,22 +116,19 @@ async function deliverResetToken(input: {
     return;
   }
 
-  const recipient = channel === "email" ? input.email! : input.phone!;
-  const provider = getProvider(channel);
-  const result = await provider.send({
-    to: recipient,
-    channel,
-    subject: channel === "email" ? "بازنشانی رمز عبور" : undefined,
-    body: `کد بازنشانی رمز عبور شما:\n${input.token}\nاین کد تا ۳۰ دقیقه معتبر است.`,
+  const result = await sendEmailViaResend({
+    to: input.email,
+    subject: "بازنشانی رمز عبور",
+    text: `کد بازنشانی رمز عبور شما:\n${input.token}\n\nاین کد تا ۳۰ دقیقه معتبر است و فقط یک بار قابل استفاده است.`,
   });
 
   await db.notificationLog.create({
     data: {
       projectId: input.projectId,
       environmentId: input.environmentId,
-      channel,
-      provider: provider.name,
-      recipient,
+      channel: "email",
+      provider: "resend",
+      recipient: input.email,
       recipientUserId: input.recipientUserId,
       status: result.ok ? "sent" : "failed",
       attempts: 1,
@@ -141,12 +139,11 @@ async function deliverResetToken(input: {
   });
 
   if (!result.ok) {
-    logger.warn("password reset token delivery failed", {
+    logger.error("password reset email delivery failed", {
       module: "auth",
       projectId: input.projectId,
       environmentId: input.environmentId,
       projectUserId: input.recipientUserId,
-      channel,
       errorMessage: result.errorMessage ?? "provider error",
     });
   }

@@ -47,7 +47,7 @@ async function main() {
   console.log("→ Creating demo user...");
   const user = await db.platformUser.create({
     data: {
-      email: "demo@atrina.io",
+      email: "komeylabdal@gmail.com",
       passwordHash: hashPassword("atrina123"),
       displayName: "مدیر دمو",
       status: "active",
@@ -84,10 +84,10 @@ async function main() {
   });
 
   // Credentials for proj1
-  await seedCredential(env1Dev.id, user.id, "کلید عمومی دمو", "publishable", ["read"]);
-  await seedCredential(env1Dev.id, user.id, "کلید سرور دمو", "server_secret", ["read", "write"]);
-  await seedCredential(env1Prod.id, user.id, "کلید سرور تولید", "server_secret", ["read", "write"]);
-  await seedCredential(env1Prod.id, user.id, "کلید عمومی تولید", "publishable", ["read"]);
+  await seedCredential(env1Dev.id, user.id, "کلید عمومی دمو", "publishable", ["read", "auth"]);
+  await seedCredential(env1Dev.id, user.id, "کلید سرور دمو", "server_secret", ["read", "write", "auth"]);
+  await seedCredential(env1Prod.id, user.id, "کلید سرور تولید", "server_secret", ["read", "write", "auth"]);
+  await seedCredential(env1Prod.id, user.id, "کلید عمومی تولید", "publishable", ["read", "auth"]);
 
   // --- Project 2: admin-panel
   console.log("→ Creating project 'admin-panel'...");
@@ -107,8 +107,8 @@ async function main() {
   const env2Prod = await db.environment.create({
     data: { projectId: proj2.id, name: "Production", slug: "production", type: "production", status: "active" },
   });
-  await seedCredential(env2Dev.id, user.id, "کلید عمومی پنل", "publishable", ["read"]);
-  await seedCredential(env2Prod.id, user.id, "کلید سرور پنل", "server_secret", ["read", "write"]);
+  await seedCredential(env2Dev.id, user.id, "کلید عمومی پنل", "publishable", ["read", "auth"]);
+  await seedCredential(env2Prod.id, user.id, "کلید سرور پنل", "server_secret", ["read", "write", "auth"]);
 
   // --- Phase 2: Project users
   console.log("→ Seeding project users...");

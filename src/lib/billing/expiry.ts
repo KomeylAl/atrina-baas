@@ -117,7 +117,7 @@ export async function reconcileBazaarSubscriptions(
   now: Date = new Date()
 ): Promise<BazaarReconcileResult> {
   const subs = await db.subscription.findMany({
-    where: { provider: "cafebazaar", status: "active" },
+    where: { provider: "cafebazaar", status: { in: ["active", "canceled"] } },
     include: { purchases: { orderBy: { createdAt: "desc" }, take: 1 } },
     take: 500,
   });
@@ -185,7 +185,13 @@ export async function reconcileBazaarSubscriptions(
       if (storeEnd && (!sub.currentPeriodEnd || storeEnd.getTime() > sub.currentPeriodEnd.getTime())) {
         await db.subscription.update({
           where: { id: sub.id },
-          data: { currentPeriodEnd: storeEnd },
+          data: {
+            currentPeriodEnd: storeEnd,
+            // If the store still reports a future validity, the user is still
+            // paid up: reactivate a subscription that was canceled locally.
+            status: "active",
+            cancelAtPeriodEnd: false,
+          },
         });
         await db.subscriptionEvent.create({
           data: {

@@ -5,6 +5,7 @@ import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit";
 import { validateRecord, type SchemaDefinition } from "@/lib/data/schema";
+import { validateRecordReferences } from "@/lib/data/references";
 import { readRecordData, toJsonValue } from "@/lib/data/record-filter";
 import { err, ok } from "@/lib/api/response";
 
@@ -40,6 +41,12 @@ export async function POST(
   const schema = JSON.parse(table.schemaDefinition) as SchemaDefinition;
   const result = validateRecord(schema, payload, "insert");
   if (!result.ok) return err("VALIDATION_ERROR", result.error, 422);
+  const references = await validateRecordReferences({
+    environmentId: table.environmentId,
+    schema,
+    data: result.data,
+  });
+  if (!references.ok) return err("VALIDATION_ERROR", references.error, 422);
 
   const record = await db.dataRecord.create({
     data: {

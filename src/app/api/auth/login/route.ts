@@ -4,6 +4,8 @@ import { verifyPassword } from "@/lib/security/crypto";
 import { decideLogin } from "@/lib/auth/login-decision";
 import { createSession } from "@/lib/auth/session";
 import { recordAudit } from "@/lib/audit";
+import { checkRateLimitOrError } from "@/lib/security/rate-limit";
+import { getClientIp } from "@/lib/security/client-ip";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
 import { firstZodIssue } from "@/lib/api/zod";
@@ -21,6 +23,17 @@ export async function POST(req: NextRequest) {
     const msg = firstZodIssue(e) ?? "ورودی نامعتبر است";
     return err("VALIDATION_ERROR", msg, 422);
   }
+
+  const ip = getClientIp(req);
+  const ipLimit = await checkRateLimitOrError(`platform-ip:${ip}`, "platform.auth.login", 20, 60_000);
+  if (ipLimit) return ipLimit;
+  const emailLimit = await checkRateLimitOrError(
+    `platform-email:${parsed.email}`,
+    "platform.auth.login",
+    10,
+    60_000
+  );
+  if (emailLimit) return emailLimit;
 
   const user = await db.platformUser.findUnique({
     where: { email: parsed.email },

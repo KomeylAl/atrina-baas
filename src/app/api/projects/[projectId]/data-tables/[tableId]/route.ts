@@ -5,6 +5,7 @@ import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit";
 import { validateSchema } from "@/lib/data/schema";
+import { findReferenceColumnsTo } from "@/lib/data/references";
 import { err, ok } from "@/lib/api/response";
 import { findRecordPage, parseRecordFilter, parseRecordSort, readRecordData } from "@/lib/data/record-filter";
 import { z } from "zod";
@@ -117,6 +118,14 @@ export async function PATCH(
     if (table._count.records > 0) {
       return err("NAME_LOCKED", "این جدول رکورد دارد و نام API آن قابل تغییر نیست.", 409);
     }
+    const incomingRefs = await findReferenceColumnsTo(db, table.environmentId, table.name);
+    if (incomingRefs.some((ref) => ref.tableId !== table.id)) {
+      return err(
+        "TABLE_REFERENCED",
+        "این جدول توسط جدول دیگری ارجاع داده می‌شود و نام آن قابل تغییر نیست.",
+        409
+      );
+    }
     const existing = await db.dataTable.findUnique({
       where: { environmentId_name: { environmentId: table.environmentId, name: parsed.name } },
     });
@@ -194,6 +203,16 @@ export async function DELETE(
 
   const env = await db.environment.findUnique({ where: { id: table.environmentId } });
   if (!env || env.projectId !== projectId) return err("NOT_FOUND", "جدول یافت نشد.", 404);
+
+  const incomingRefs = await findReferenceColumnsTo(db, table.environmentId, table.name);
+  const externalRefs = incomingRefs.filter((ref) => ref.tableId !== table.id);
+  if (externalRefs.length > 0) {
+    return err(
+      "TABLE_REFERENCED",
+      `این جدول توسط جدول «${externalRefs[0].tableName}» (ستون ${externalRefs[0].column}) ارجاع داده می‌شود و قابل حذف نیست.`,
+      409
+    );
+  }
 
   await db.dataTable.delete({ where: { id: tableId } });
   return ok({ ok: true });

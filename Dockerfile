@@ -50,6 +50,7 @@ COPY package*.json ./
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 COPY src ./src
+COPY scripts ./scripts
 COPY tsconfig.json ./
 
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
@@ -74,6 +75,7 @@ RUN addgroup -S nodejs \
  && adduser -S nextjs -G nodejs
 
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+COPY --from=builder --chown=nextjs:nodejs /app/download ./download
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 

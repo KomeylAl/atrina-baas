@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth/session";
 import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit";
-import { contentDisposition, deleteStorageFile, readStorageFile } from "@/lib/storage/local";
+import { contentDisposition, deleteStorageFile, readStorageFile } from "@/lib/storage";
 import { err, ok } from "@/lib/api/response";
 
 async function resolveObject(projectId: string, objectId: string) {
@@ -32,6 +32,7 @@ export async function GET(
         "content-type": object.contentType || "application/octet-stream",
         "content-length": String(buffer.length),
         "content-disposition": contentDisposition(object.fileName),
+        "x-content-type-options": "nosniff",
         "cache-control": "private, max-age=0, must-revalidate",
       },
     });

@@ -1,5 +1,6 @@
 import { createHmac } from "crypto";
 import { db } from "@/lib/db";
+import { validateOutboundUrl } from "@/lib/security/ssrf";
 import { logger } from "@/lib/observability/logger";
 
 /**
@@ -110,6 +111,19 @@ async function attemptDelivery(
     return { status: "failed", errorMessage: "Endpoint not found", attempts: 0 };
   }
 
+  const urlCheck = await validateOutboundUrl(endpoint.url);
+  if (!urlCheck.ok) {
+    await db.webhookDelivery.update({
+      where: { id: deliveryId },
+      data: {
+        status: "failed",
+        attempts: 0,
+        errorMessage: `SSRF blocked: ${urlCheck.error}`,
+      },
+    });
+    return { status: "failed", errorMessage: urlCheck.error, attempts: 0 };
+  }
+
   const payloadStr = JSON.stringify(payload);
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = signPayload(endpoint.signingSecret, payloadStr, timestamp);
@@ -127,6 +141,7 @@ async function attemptDelivery(
 
       const res = await fetch(endpoint.url, {
         method: "POST",
+        redirect: "manual",
         headers: {
           "content-type": "application/json",
           "x-atrina-event": eventType,

@@ -111,7 +111,14 @@ export async function refundPurchase(
   const now = ctx.now ?? new Date();
   const purchase = await db.purchase.findUnique({
     where: { id: purchaseId },
-    select: { id: true, projectId: true, status: true, subscriptionId: true, environmentId: true, projectUserId: true },
+    include: {
+      plan: {
+        select: {
+          consumable: true,
+          planEntitlements: { select: { entitlementId: true, value: true } },
+        },
+      },
+    },
   });
   if (!purchase || purchase.projectId !== ctx.projectId) throw new PurchaseNotFoundError();
   if (purchase.status === "refunded") return { status: purchase.status };
@@ -119,9 +126,37 @@ export async function refundPurchase(
     throw new PurchaseNotFoundError();
   }
 
-  await db.purchase.update({
-    where: { id: purchaseId },
-    data: { status: "refunded" },
+  const wasVerified = purchase.status === "verified";
+
+  await db.$transaction(async (tx) => {
+    await tx.purchase.update({
+      where: { id: purchaseId },
+      data: { status: "refunded" },
+    });
+
+    // Consumable purchases granted credits at verification time; reverse the
+    // grant on refund (never below zero).
+    if (wasVerified && purchase.plan?.consumable) {
+      for (const pe of purchase.plan.planEntitlements) {
+        const grant = numericGrant(pe.value);
+        if (grant <= 0) continue;
+        const row = await tx.entitlementBalance.findUnique({
+          where: {
+            projectUserId_planId_entitlementId: {
+              projectUserId: purchase.projectUserId,
+              planId: purchase.planId!,
+              entitlementId: pe.entitlementId,
+            },
+          },
+        });
+        if (!row) continue;
+        const next = row.balance > BigInt(grant) ? row.balance - BigInt(grant) : 0n;
+        await tx.entitlementBalance.update({
+          where: { id: row.id },
+          data: { balance: next },
+        });
+      }
+    }
   });
 
   if (ctx.request) {
@@ -150,4 +185,9 @@ export async function refundPurchase(
     payload: { purchaseId, projectUserId: purchase.projectUserId, reason: ctx.reason ?? null },
   });
   return { status: "refunded" };
+}
+
+function numericGrant(value: string): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }

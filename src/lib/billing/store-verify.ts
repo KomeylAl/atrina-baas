@@ -57,8 +57,18 @@ export function interpretBazaarSubscription(body: Record<string, unknown>, nowMs
 
 export function interpretMyketPurchase(body: Record<string, unknown>): VerifyPurchaseResult {
   if (body.purchaseState !== 0) return { ok: false, status: "rejected", rawPayload: redactStoreBody(body) };
-  const purchasedAt = typeof body.purchaseTime === "number" ? new Date(body.purchaseTime) : new Date();
-  return { ok: true, status: "verified", purchasedAt, rawPayload: redactStoreBody(body) };
+  // Never fabricate purchaseTime: subscription idempotency relies on it being
+  // stable across retries of the same token.
+  const purchasedAt =
+    typeof body.purchaseTime === "number" && Number.isFinite(body.purchaseTime)
+      ? new Date(body.purchaseTime)
+      : undefined;
+  return {
+    ok: true,
+    status: "verified",
+    ...(purchasedAt ? { purchasedAt } : {}),
+    rawPayload: redactStoreBody(body),
+  };
 }
 
 export async function verifyCafeBazaarPurchase(input: {

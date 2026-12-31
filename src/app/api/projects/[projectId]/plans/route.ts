@@ -14,6 +14,7 @@ const createSchema = z.object({
   code: z.string().min(2).max(60).regex(/^[a-zA-Z_][a-zA-Z0-9_-]*$/),
   name: z.string().min(2).max(120),
   billingType: z.enum(["subscription", "one_time"]).default("subscription"),
+  consumable: z.boolean().optional(),
   billingPeriodUnit: z.enum(["day", "week", "month", "year"]),
   billingPeriodCount: z.number().int().min(1).max(100),
   price: z.number().int().min(0),
@@ -38,6 +39,11 @@ export async function POST(
   } catch (e) {
     return err("VALIDATION_ERROR", firstZodIssue(e) ?? "ورودی نامعتبر", 422);
   }
+  const consumable = parsed.billingType === "one_time" ? Boolean(parsed.consumable) : false;
+  if (parsed.consumable && parsed.billingType !== "one_time") {
+    return err("VALIDATION_ERROR", "طرح مصرفی فقط می‌تواند از نوع خرید یک‌بارمصرف باشد.", 422);
+  }
+
   // Verify product belongs to project
   const product = await db.product.findUnique({ where: { id: parsed.productId } });
   if (!product || product.projectId !== projectId) return err("NOT_FOUND", "محصول یافت نشد.", 404);
@@ -54,6 +60,7 @@ export async function POST(
       code: parsed.code,
       name: parsed.name,
       billingType: parsed.billingType,
+      consumable,
       billingPeriodUnit: parsed.billingPeriodUnit,
       billingPeriodCount: parsed.billingPeriodCount,
       price: parsed.price,

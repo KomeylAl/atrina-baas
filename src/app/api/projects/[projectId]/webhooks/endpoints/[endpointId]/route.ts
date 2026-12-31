@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/session";
 import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit";
+import { validateOutboundUrl } from "@/lib/security/ssrf";
 import { err, ok } from "@/lib/api/response";
 import { z } from "zod";
 import { firstZodIssue } from "@/lib/api/zod";
@@ -13,16 +14,6 @@ const updateSchema = z.object({
   events: z.array(z.string()).min(1).max(20).optional(),
   status: z.enum(["active", "inactive"]).optional(),
 });
-
-function isBlockedHost(hostname: string): boolean {
-  return (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname.startsWith("192.168.") ||
-    hostname.startsWith("10.") ||
-    hostname.startsWith("169.254.")
-  );
-}
 
 export async function PATCH(
   req: NextRequest,
@@ -48,9 +39,9 @@ export async function PATCH(
   }
 
   if (parsed.url) {
-    const target = new URL(parsed.url);
-    if (isBlockedHost(target.hostname)) {
-      return err("SSRF_BLOCKED", "آدرس داخلی مجاز نیست.", 400);
+    const validatedUrl = await validateOutboundUrl(parsed.url);
+    if (!validatedUrl.ok) {
+      return err("SSRF_BLOCKED", validatedUrl.error, 400);
     }
   }
 

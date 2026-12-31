@@ -5,7 +5,7 @@ import { resolveProjectForUser } from "@/lib/auth/authorization";
 import { rejectRole } from "@/lib/auth/roles";
 import { err, ok } from "@/lib/api/response";
 import { invokeDataPlane } from "@/lib/api/invoke-v1";
-import type { DataPlaneContext } from "@/lib/auth/project/data-plane";
+import { isCredentialExpired, type DataPlaneContext } from "@/lib/auth/project/data-plane";
 import { z } from "zod";
 import { firstZodIssue } from "@/lib/api/zod";
 
@@ -47,10 +47,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pro
 
   const cred = await db.apiCredential.findUnique({
     where: { id: parsed.credentialId },
-    include: { environment: { include: { project: true } } },
+    include: { environment: { include: { project: { include: { organization: true } } } } },
   });
-  if (!cred || cred.environmentId !== env.id || cred.status !== "active") {
-    return err("NOT_FOUND", "کلید یافت نشد یا ابطال شده.", 404);
+  if (
+    !cred ||
+    cred.environmentId !== env.id ||
+    cred.status !== "active" ||
+    isCredentialExpired(cred)
+  ) {
+    return err("NOT_FOUND", "کلید یافت نشد، ابطال شده یا منقضی شده است.", 404);
+  }
+  if (cred.kind !== "publishable") {
+    const secretDenied = rejectRole(access.role, "credentials");
+    if (secretDenied) {
+      return err(
+        "FORBIDDEN",
+        "تست کلیدهای سرور یا ادمین فقط توسط مدیر سازمان مجاز است.",
+        403
+      );
+    }
   }
 
   const ctx: DataPlaneContext = {

@@ -24,15 +24,15 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-type Mode = "login" | "signup";
+type Mode = "login" | "signup" | "forgot";
 
 export function AuthScreen({
   initialMode,
   onSwitch,
   onBackHome,
 }: {
-  initialMode: Mode;
-  onSwitch: (mode: Mode) => void;
+  initialMode: "login" | "signup";
+  onSwitch: (mode: "login" | "signup") => void;
   onBackHome: () => void;
 }) {
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -43,6 +43,7 @@ export function AuthScreen({
   const [showPwd, setShowPwd] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
 
   // Keep `mode` in sync with the parent's initialMode (adjust state during
   // render rather than in an effect).
@@ -78,7 +79,27 @@ export function AuthScreen({
     if (submitting) return;
     setSubmitting(true);
     try {
-      if (mode === "login") {
+      if (mode === "forgot") {
+        const res = await fetch("/api/auth/password/forgot", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: email.trim() }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          toast.error(json?.error?.message ?? "ارسال لینک بازنشانی ناموفق بود");
+        } else {
+          toast.success("اگر حساب وجود داشته باشد، لینک بازنشانی ارسال می‌شود.");
+          const devToken = json?.data?.resetToken as string | undefined;
+          if (devToken) {
+            router.push(
+              `/reset-password?email=${encodeURIComponent(email.trim())}&token=${encodeURIComponent(devToken)}`
+            );
+          } else {
+            setForgotSent(true);
+          }
+        }
+      } else if (mode === "login") {
         const r = await login(email.trim(), password);
         if (!r.ok) {
           toast.error(r.error ?? "ورود ناموفق بود");
@@ -159,7 +180,11 @@ export function AuthScreen({
             <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl border border-border/70 bg-surface-1/70 p-1">
               <button
                 type="button"
-                onClick={() => onSwitch("login")}
+                onClick={() => {
+                  onSwitch("login");
+                  setMode("login");
+                  setForgotSent(false);
+                }}
                 className={`rounded-lg px-3 py-2 text-[12.5px] font-medium transition-all ${
                   mode === "login"
                     ? "bg-card text-foreground shadow-sm"
@@ -170,7 +195,11 @@ export function AuthScreen({
               </button>
               <button
                 type="button"
-                onClick={() => onSwitch("signup")}
+                onClick={() => {
+                  onSwitch("signup");
+                  setMode("signup");
+                  setForgotSent(false);
+                }}
                 className={`rounded-lg px-3 py-2 text-[12.5px] font-medium transition-all ${
                   mode === "signup"
                     ? "bg-card text-foreground shadow-sm"
@@ -182,12 +211,18 @@ export function AuthScreen({
             </div>
 
             <h1 className="text-2xl font-bold text-center mb-2 tracking-tight">
-              {mode === "login" ? "ورود به حساب" : "ساخت حساب جدید"}
+              {mode === "login"
+                ? "ورود به حساب"
+                : mode === "signup"
+                  ? "ساخت حساب جدید"
+                  : "بازیابی رمز عبور"}
             </h1>
             <p className="text-muted-foreground text-center text-sm mb-8">
               {mode === "login"
                 ? "برای دسترسی به داشبورد Atrina BaaS وارد شوید."
-                : "در کمتر از یک دقیقه اولین پروژه‌تان را بسازید."}
+                : mode === "signup"
+                  ? "در کمتر از یک دقیقه اولین پروژه‌تان را بسازید."
+                  : "ایمیل حساب خود را وارد کنید تا لینک بازنشانی برایتان ارسال شود."}
             </p>
 
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -211,6 +246,7 @@ export function AuthScreen({
                 autoComplete="email"
                 required
               />
+              {mode !== "forgot" && (
               <div>
                 <Label htmlFor="password">رمز عبور</Label>
                 <div className="relative mt-1.5">
@@ -263,7 +299,22 @@ export function AuthScreen({
                     </div>
                   </div>
                 ) : null}
+                {mode === "login" && (
+                  <div className="mt-2 text-left">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode("forgot");
+                        setForgotSent(false);
+                      }}
+                      className="text-xs text-muted-foreground hover:text-primary hover:underline"
+                    >
+                      رمز عبور را فراموش کرده‌اید؟
+                    </button>
+                  </div>
+                )}
               </div>
+              )}
               {mode === "signup" && (
                 <Field
                   icon={<Building2 className="size-4" />}
@@ -276,21 +327,53 @@ export function AuthScreen({
 
               <Button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || (mode === "forgot" && forgotSent)}
                 size="lg"
                 className="w-full gap-2 mt-2"
               >
                 {submitting && <Loader2 className="size-4 animate-spin" />}
-                {mode === "login" ? "ورود" : "ساخت حساب"}
+                {mode === "login" ? "ورود" : mode === "signup" ? "ساخت حساب" : "ارسال لینک بازنشانی"}
                 {!submitting && <ArrowLeft className="size-4" />}
               </Button>
             </form>
 
+            {mode === "forgot" && forgotSent && (
+              <div className="mt-4 rounded-lg border border-border/60 bg-card/40 p-3 text-center text-xs text-muted-foreground">
+                اگر حسابی با این ایمیل وجود داشته باشد، لینک بازنشانی ارسال شده است. صندوق ورودی خود را بررسی کنید.
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("login");
+                      setForgotSent(false);
+                    }}
+                    className="text-primary hover:underline font-medium"
+                  >
+                    بازگشت به صفحه ورود
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === "forgot" && !forgotSent && (
+              <p className="text-center text-sm text-muted-foreground mt-6">
+                <button
+                  type="button"
+                  onClick={() => setMode("login")}
+                  className="text-primary hover:underline font-medium"
+                >
+                  بازگشت به ورود
+                </button>
+              </p>
+            )}
+
+            {mode !== "forgot" && (
             <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
               <div className="flex-1 h-px bg-border" />
               یا
               <div className="flex-1 h-px bg-border" />
             </div>
+            )}
 
             {/* Quick demo login */}
             {mode === "login" && (
@@ -311,16 +394,23 @@ export function AuthScreen({
               </Button>
             )}
 
+            {mode !== "forgot" && (
             <p className="text-center text-sm text-muted-foreground mt-6">
               {mode === "login" ? "حساب ندارید؟" : "قبلاً حساب دارید؟"}{" "}
               <button
                 type="button"
-                onClick={() => onSwitch(mode === "login" ? "signup" : "login")}
+                onClick={() => {
+                  const next = mode === "login" ? "signup" : "login";
+                  onSwitch(next);
+                  setMode(next);
+                  setForgotSent(false);
+                }}
                 className="text-primary hover:underline font-medium"
               >
                 {mode === "login" ? "ساخت حساب" : "ورود"}
               </button>
             </p>
+            )}
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-border/60 pt-5 text-[10px] text-muted-foreground">
               <span className="inline-flex items-center gap-1">

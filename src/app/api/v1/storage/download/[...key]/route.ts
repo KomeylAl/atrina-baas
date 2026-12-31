@@ -1,9 +1,9 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { resolveDataPlaneContext } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { enforceQuota } from "@/lib/quotas/middleware";
 import { checkRateLimitOrError } from "@/lib/security/rate-limit";
-import { contentDisposition, readStorageFile } from "@/lib/storage/local";
+import { contentDisposition, readStorageFile } from "@/lib/storage";
 import { err } from "@/lib/api/response";
 
 export async function GET(
@@ -12,6 +12,8 @@ export async function GET(
 ) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "read");
+  if (scopeDenied) return scopeDenied;
 
   const rl = await checkRateLimitOrError(ctx.credential.id, "storage.download", 60, 60_000);
   if (rl) return rl;
@@ -39,6 +41,7 @@ export async function GET(
         "content-type": object.contentType || "application/octet-stream",
         "content-length": String(buffer.length),
         "content-disposition": contentDisposition(object.fileName),
+        "x-content-type-options": "nosniff",
         "cache-control": "private, max-age=0, must-revalidate",
       },
     });

@@ -38,6 +38,7 @@ type ProductRow = {
     code: string;
     name: string;
     billingType: string;
+    consumable: boolean;
     billingPeriodUnit: string;
     billingPeriodCount: number;
     price: number;
@@ -126,6 +127,7 @@ function ProductsTab({ projectId, environments }: { projectId: string; environme
   const [plUnit, setPlUnit] = useState<"day" | "week" | "month" | "year">("month");
   const [plCount, setPlCount] = useState("1");
   const [plBillingType, setPlBillingType] = useState<"subscription" | "one_time">("subscription");
+  const [plConsumable, setPlConsumable] = useState(false);
 
   const [mapTarget, setMapTarget] = useState<{ planId: string; planName: string } | null>(null);
   const [mapProvider, setMapProvider] = useState<"cafebazaar" | "myket">("cafebazaar");
@@ -181,6 +183,7 @@ function ProductsTab({ projectId, environments }: { projectId: string; environme
           code: plCode,
           name: plName,
           billingType: plBillingType,
+          consumable: plBillingType === "one_time" ? plConsumable : false,
           billingPeriodUnit: plUnit,
           billingPeriodCount: Number(plCount),
           price: Number(plPrice),
@@ -195,6 +198,7 @@ function ProductsTab({ projectId, environments }: { projectId: string; environme
       setCreateOpen(false);
       setPCode(""); setPName(""); setPDesc(""); setPlCode(""); setPlName(""); setPlPrice("");
       setPlBillingType("subscription");
+      setPlConsumable(false);
       qc.invalidateQueries({ queryKey: ["project-products", projectId] });
     } finally {
       setCreating(false);
@@ -354,7 +358,7 @@ function ProductsTab({ projectId, environments }: { projectId: string; environme
                       </div>
                       <div className="flex items-center gap-2 text-muted-foreground">
                         {pl.billingType === "one_time" ? (
-                          <span>خرید یک‌بارمصرف</span>
+                          <span>{pl.consumable ? "خرید مصرفی (اعتبار)" : "خرید یک‌بارمصرف"}</span>
                         ) : (
                           <span>{toPersianDigits(pl.billingPeriodCount)} {periodLabel(pl.billingPeriodUnit)}</span>
                         )}
@@ -491,6 +495,14 @@ function ProductsTab({ projectId, environments }: { projectId: string; environme
                 <div>
                   <Label className="text-xs">قیمت (ریال)</Label>
                   <Input value={plPrice} onChange={(e) => setPlPrice(e.target.value)} type="number" placeholder="50000" className="bg-card/40" />
+                  <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={plConsumable}
+                      onChange={(e) => setPlConsumable(e.target.checked)}
+                    />
+                    خرید مصرفی (افزایش موجودی اعتبار به‌جای دسترسی دائمی)
+                  </label>
                   <p className="text-[11px] text-muted-foreground mt-1">
                     قیمت نهایی را فروشگاه تعیین می‌کند؛ این مقدار فقط برای نمایش در پنل است.
                   </p>
@@ -722,6 +734,7 @@ function PlanEditorDialog({
   );
   const [count, setCount] = useState(String(plan?.billingPeriodCount ?? 1));
   const [price, setPrice] = useState(plan ? String(plan.price) : "");
+  const [consumable, setConsumable] = useState(plan?.consumable ?? false);
   const [status, setStatus] = useState(plan?.status ?? "active");
   const [saving, setSaving] = useState(false);
 
@@ -752,6 +765,7 @@ function PlanEditorDialog({
             ? {
                 name: name.trim(),
                 billingType,
+                consumable: billingType === "one_time" ? consumable : false,
                 billingPeriodUnit: unit,
                 billingPeriodCount: Number(count) || 1,
                 price: Number(price),
@@ -762,6 +776,7 @@ function PlanEditorDialog({
                 code: code.trim(),
                 name: name.trim(),
                 billingType,
+                consumable: billingType === "one_time" ? consumable : false,
                 billingPeriodUnit: unit,
                 billingPeriodCount: Number(count) || 1,
                 price: Number(price),
@@ -863,6 +878,16 @@ function PlanEditorDialog({
               />
             </div>
           </div>
+          {billingType === "one_time" && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={consumable}
+                onChange={(event) => setConsumable(event.target.checked)}
+              />
+              خرید مصرفی (هر خرید موجودی اعتبار را افزایش می‌دهد و با API مصرف کم می‌شود)
+            </label>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>انصراف</Button>

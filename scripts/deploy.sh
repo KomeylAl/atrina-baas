@@ -10,6 +10,8 @@
 #
 set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 # Colors
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -17,6 +19,7 @@ RED='\033[0;31m'
 NC='\033[0m'
 
 echo -e "${GREEN}=== Atrina BaaS — Production Deployment ===${NC}"
+echo "Project: $ROOT_DIR"
 echo ""
 
 # Pre-flight checks
@@ -27,8 +30,8 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-if [[ ! -f /home/z/my-project/package.json ]]; then
-  echo -e "${RED}package.json not found. Run from project root.${NC}"
+if [[ ! -f "$ROOT_DIR/package.json" ]]; then
+  echo -e "${RED}package.json not found in $ROOT_DIR${NC}"
   exit 1
 fi
 
@@ -50,26 +53,28 @@ echo -e "${GREEN}  ✓ All commands available${NC}"
 echo ""
 echo -e "${YELLOW}[2/8] Setting up environment...${NC}"
 
-if [[ ! -f /home/z/my-project/.env ]]; then
-  cp /home/z/my-project/.env.example /home/z/my-project/.env
-  echo -e "${YELLOW}  Created .env from .env.example${NC}"
-  echo -e "${YELLOW}  ⚠️  Edit /home/z/my-project/.env with real values before proceeding!${NC}"
-  echo -e "${YELLOW}  Especially: DATABASE_URL, SESSION_SECRET, APP_ENCRYPTION_KEY${NC}"
+if [[ ! -f "$ROOT_DIR/.env" ]]; then
+  cp "$ROOT_DIR/deploy/env.example" "$ROOT_DIR/.env"
+  echo -e "${YELLOW}  Created .env from deploy/env.example${NC}"
+  echo -e "${YELLOW}  ⚠️  Edit $ROOT_DIR/.env with real values before proceeding!${NC}"
+  echo -e "${YELLOW}  Especially: DATABASE_URL, BILLING_CONFIG_KEY, RESEND_API_KEY, STORAGE_*${NC}"
   read -p "  Press Enter once you've edited .env... "
 else
   echo -e "${GREEN}  ✓ .env exists${NC}"
 fi
 
-# Validate critical env vars
-source /home/z/my-project/.env
-for var in DATABASE_URL SESSION_SECRET APP_ENCRYPTION_KEY; do
+set -a
+# shellcheck disable=SC1090
+source "$ROOT_DIR/.env"
+set +a
+for var in DATABASE_URL BILLING_CONFIG_KEY; do
   val="${!var:-}"
-  if [[ -z "$val" || "$val" == *"change_me"* ]]; then
+  if [[ -z "$val" || "$val" == *"change_me"* || "$val" == *"change-me"* ]]; then
     echo -e "${RED}  $var is not set or has placeholder value. Edit .env first.${NC}"
     exit 1
   fi
 done
-echo -e "${GREEN}  ✓ All critical env vars set${NC}"
+echo -e "${GREEN}  ✓ Required env vars set${NC}"
 
 # 3. Database connection
 echo ""
@@ -84,8 +89,8 @@ fi
 # 4. Install dependencies
 echo ""
 echo -e "${YELLOW}[4/8] Installing dependencies...${NC}"
-cd /home/z/my-project
-bun install --frozen-lockfile --production
+cd "$ROOT_DIR"
+bun install --frozen-lockfile
 echo -e "${GREEN}  ✓ Dependencies installed${NC}"
 
 # 5. Build
@@ -96,20 +101,20 @@ echo -e "${GREEN}  ✓ Built${NC}"
 
 # 6. Database migrations
 echo ""
-echo -e "${YELLOW}[6/8] Pushing schema to database...${NC}"
-bun run db:push
-echo -e "${GREEN}  ✓ Schema in sync${NC}"
+echo -e "${YELLOW}[6/8] Applying database migrations...${NC}"
+bunx prisma migrate deploy
+echo -e "${GREEN}  ✓ Migrations applied${NC}"
 
-# 7. (Optional) Seed admin user
+# 7. (Optional) Seed demo data
 echo ""
-echo -e "${YELLOW}[7/8] (Optional) Seed admin user...${NC}"
+echo -e "${YELLOW}[7/8] (Optional) Seed demo data (DESTRUCTIVE — wipes the database)...${NC}"
 read -p "  Seed demo data? (y/N) " -n 1 -r
 echo ""
 if [[ $REPLY =~ ^[Yy]$ ]]; then
   bun run scripts/seed.ts
   echo -e "${GREEN}  ✓ Seeded${NC}"
 else
-  echo -e "${YELLOW}  Skipped (run 'bun run scripts/seed.ts' later if needed)${NC}"
+  echo -e "${YELLOW}  Skipped (run 'bun run scripts/seed.ts' later only on an empty database)${NC}"
 fi
 
 # 8. Systemd service
@@ -123,11 +128,12 @@ After=network.target
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/home/z/my-project
+WorkingDirectory=$ROOT_DIR
+EnvironmentFile=$ROOT_DIR/.env
+Environment=NODE_ENV=production
 ExecStart=/root/.bun/bin/bun run start
 Restart=on-failure
 RestartSec=10
-Environment=NODE_ENV=production
 
 [Install]
 WantedBy=multi-user.target
@@ -153,14 +159,9 @@ echo -e "${YELLOW}Verify:${NC}"
 echo "  curl http://localhost:3000/api/health?check=live"
 echo "  curl http://localhost:3000/api/health?check=ready"
 echo ""
-echo -e "${YELLOW}Default admin (if you seeded):${NC}"
-echo "  Email:    demo@atrina.io"
-echo "  Password: atrina123"
-echo ""
 echo -e "${YELLOW}Next steps:${NC}"
 echo "  1. Set up reverse proxy (Caddy/Nginx) with TLS"
 echo "  2. Configure daily backups (cron + pg_dump)"
 echo "  3. Set up monitoring (logs → aggregator, health check → uptime monitor)"
-echo "  4. Replace mock billing/storage/notification providers with real ones"
 echo ""
 echo -e "${GREEN}Done!${NC}"

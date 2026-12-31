@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/security/crypto";
-import { resolveDataPlaneContext, createProjectSession } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, createProjectSession, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { checkRateLimitOrError } from "@/lib/security/rate-limit";
 import { err, ok } from "@/lib/api/response";
 import { recordAudit } from "@/lib/audit";
@@ -16,6 +16,8 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر است.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "auth");
+  if (scopeDenied) return scopeDenied;
 
   // Rate limit: 10 logins/min per apiKey
   const rl = await checkRateLimitOrError(ctx.credential.id, "auth.login", 10, 60_000);

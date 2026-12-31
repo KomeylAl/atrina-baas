@@ -3,6 +3,9 @@ import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/security/crypto";
 import { createSession } from "@/lib/auth/session";
 import { recordAudit } from "@/lib/audit";
+import { checkRateLimitOrError } from "@/lib/security/rate-limit";
+import { getClientIp } from "@/lib/security/client-ip";
+import { isSignupAllowed } from "@/lib/auth/signup-policy";
 import { err, ok } from "@/lib/api/response";
 import { slugify, uniqueSlug } from "@/lib/utils/slug";
 import { z } from "zod";
@@ -25,12 +28,25 @@ export async function POST(req: NextRequest) {
     return err("VALIDATION_ERROR", msg, 422);
   }
 
+  const ip = getClientIp(req);
+  const ipLimit = await checkRateLimitOrError(`platform-ip:${ip}`, "platform.auth.signup", 10, 10 * 60_000);
+  if (ipLimit) return ipLimit;
+
   const existing = await db.platformUser.findUnique({
     where: { email: parsed.email },
   });
   if (existing) {
     // Avoid account enumeration — return generic message
     return err("EMAIL_IN_USE", "این ایمیل قبلاً ثبت شده است.", 409);
+  }
+
+  const existingUserCount = await db.platformUser.count();
+  if (!isSignupAllowed({ email: parsed.email, existingUserCount })) {
+    return err(
+      "SIGNUP_DISABLED",
+      "ثبت‌نام عمومی غیرفعال است. برای دریافت دسترسی با مدیر پلتفرم تماس بگیرید.",
+      403
+    );
   }
 
   const passwordHash = hashPassword(parsed.password);

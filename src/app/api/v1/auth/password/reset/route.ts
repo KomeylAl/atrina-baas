@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { hashPassword, hashSecret } from "@/lib/security/crypto";
-import { resolveDataPlaneContext } from "@/lib/auth/project/data-plane";
+import { resolveDataPlaneContext, rejectCredentialScope } from "@/lib/auth/project/data-plane";
 import { isPasswordResetUsable } from "@/lib/auth/password-reset";
 import { recordAudit } from "@/lib/audit";
 import { checkRateLimitOrError } from "@/lib/security/rate-limit";
@@ -17,6 +17,8 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const { ctx } = await resolveDataPlaneContext();
   if (!ctx) return err("UNAUTHORIZED", "کلید API نامعتبر است.", 401);
+  const scopeDenied = rejectCredentialScope(ctx.credential, "auth");
+  if (scopeDenied) return scopeDenied;
 
   const rl = await checkRateLimitOrError(ctx.credential.id, "auth.password_reset", 10, 60_000);
   if (rl) return rl;
